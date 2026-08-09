@@ -1,0 +1,185 @@
+import { useContext, useState } from 'react'
+import { AuthContext } from '../lib/auth'
+import { CheckCircle2, ChevronRight, Calendar, Clock, AlertTriangle } from 'lucide-react'
+
+const initialState = {
+  blood_group: 'O+',
+  units: 1,
+  hospital_name: '',
+  city: '',
+  required_date: '', // Holds Date portion (YYYY-MM-DD)
+  required_time_hour: '12',
+  required_time_minute: '00',
+  required_time_period: 'AM',
+  emergency_level: 'HIGH',
+  patient_name: '',
+  phone_number: '',
+  additional_info: '',
+}
+
+export default function RequestBloodPage() {
+  const { addRequest } = useContext(AuthContext)
+  const [form, setForm] = useState(initialState)
+  const [status, setStatus] = useState(null)
+  const [loading, setLoading] = useState(false)
+
+  const handleChange = (event) => {
+    const { name, value } = event.target
+    setForm((current) => ({ ...current, [name]: value }))
+  }
+
+  const handleSubmit = async (event) => {
+    event.preventDefault()
+    if (!form.required_date) {
+      setStatus({ type: 'error', message: 'Please select a valid date.' })
+      return
+    }
+    
+    setLoading(true)
+    setStatus({ type: 'loading', message: 'Broadcasting emergency request to nearby donors...' })
+
+    // Merge date, time, and AM/PM into required_date
+    const combinedDateTime = `${form.required_date} ${form.required_time_hour}:${form.required_time_minute} ${form.required_time_period}`
+    
+    const requestPayload = {
+      ...form,
+      required_date: combinedDateTime
+    }
+
+    try {
+      await addRequest(requestPayload)
+      setStatus({ type: 'success', message: `Emergency request active! Registered required deadline: ${combinedDateTime}` })
+      setForm(initialState)
+    } catch (err) {
+      console.error('Request broadcast failed:', err)
+      setStatus({ type: 'error', message: 'Failed to broadcast request. Please try again.' })
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <div className="space-y-6 max-w-4xl mx-auto py-4">
+      {/* Header card */}
+      <section className="rounded-3xl border border-slate-200 bg-white p-6 sm:p-8 shadow-sm">
+        <p className="inline-flex rounded-full bg-red-50 px-3.5 py-1 text-xs font-bold uppercase tracking-[0.28em] text-red-600">
+          Emergency Broadcast
+        </p>
+        <h1 className="mt-4 text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">Create Emergency Blood Request</h1>
+        <p className="mt-2 text-xs sm:text-sm text-slate-600 leading-relaxed">
+          Broadcast your emergency details directly to active registered donors within your area.
+        </p>
+      </section>
+
+      {/* Main Form card */}
+      <section className="rounded-3xl border border-slate-200 bg-white p-6 sm:p-8 shadow-sm">
+        <form onSubmit={handleSubmit} className="space-y-6">
+          
+          <div className="grid gap-6 sm:grid-cols-2 text-xs sm:text-sm">
+            <label className="space-y-1.5">
+              <span className="font-bold text-slate-700">Blood Group Required</span>
+              <select name="blood_group" value={form.blood_group} onChange={handleChange} className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-3 text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100">
+                {['O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-'].map(grp => (
+                  <option key={grp} value={grp}>{grp}</option>
+                ))}
+              </select>
+            </label>
+
+            <label className="space-y-1.5">
+              <span className="font-bold text-slate-700">Units / Bags Required</span>
+              <input type="number" name="units" value={form.units} min="1" onChange={handleChange} required className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-3 text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100" />
+            </label>
+
+            <label className="space-y-1.5">
+              <span className="font-bold text-slate-700">Hospital / Blood Bank Name</span>
+              <input name="hospital_name" value={form.hospital_name} onChange={handleChange} placeholder="e.g. City General Hospital" required className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-3 text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100" />
+            </label>
+
+            <label className="space-y-1.5">
+              <span className="font-bold text-slate-700">City / Location</span>
+              <input name="city" value={form.city} onChange={handleChange} placeholder="e.g. Chennai" required className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-3 text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100" />
+            </label>
+          </div>
+
+          {/* Date & Time with explicit AM/PM block */}
+          <div className="border-t border-slate-100 pt-6 space-y-4">
+            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <Calendar size={18} className="text-red-500" /> Required Deadline Details
+            </h3>
+            
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="space-y-1.5 text-xs sm:text-sm">
+                <span className="font-bold text-slate-700">Required Date</span>
+                <input name="required_date" type="date" value={form.required_date} onChange={handleChange} required className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-3 text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100" />
+              </label>
+
+              {/* Explicit Time + AM/PM selector */}
+              <div className="space-y-1.5">
+                <span className="block font-bold text-slate-700 text-xs sm:text-sm">Required Time (AM/PM)</span>
+                <div className="flex gap-2">
+                  <select name="required_time_hour" value={form.required_time_hour} onChange={handleChange} className="flex-1 rounded-2xl border border-slate-200 bg-white px-2 py-3 text-xs sm:text-sm text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100">
+                    {['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12'].map(hr => (
+                      <option key={hr} value={hr}>{hr}</option>
+                    ))}
+                  </select>
+                  <span className="self-center font-bold text-slate-400">:</span>
+                  <select name="required_time_minute" value={form.required_time_minute} onChange={handleChange} className="flex-1 rounded-2xl border border-slate-200 bg-white px-2 py-3 text-xs sm:text-sm text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100">
+                    {['00', '05', '10', '15', '20', '25', '30', '35', '40', '45', '50', '55'].map(min => (
+                      <option key={min} value={min}>{min}</option>
+                    ))}
+                  </select>
+                  
+                  {/* Explicit AM/PM Selector */}
+                  <select name="required_time_period" value={form.required_time_period} onChange={handleChange} className="w-24 rounded-2xl border-2 border-red-200 bg-red-50/50 px-2 py-3 text-xs sm:text-sm font-bold text-red-700 outline-none focus:border-red-500">
+                    <option value="AM">AM</option>
+                    <option value="PM">PM</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="border-t border-slate-100 pt-6 grid gap-6 sm:grid-cols-2 text-xs sm:text-sm">
+            <label className="space-y-1.5">
+              <span className="font-bold text-slate-700">Urgency Level</span>
+              <select name="emergency_level" value={form.emergency_level} onChange={handleChange} className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-3 text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100">
+                <option value="HIGH">HIGH (Urgent Surgery / Critical)</option>
+                <option value="MEDIUM">MEDIUM (Within 24 Hours)</option>
+                <option value="LOW">LOW (Scheduled Transfusion)</option>
+              </select>
+            </label>
+
+            <label className="space-y-1.5">
+              <span className="font-bold text-slate-700">Patient Reference Name</span>
+              <input name="patient_name" value={form.patient_name} onChange={handleChange} placeholder="Enter patient name" required className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-3 text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100" />
+            </label>
+
+            <label className="space-y-1.5">
+              <span className="font-bold text-slate-700">Emergency Contact Number</span>
+              <input name="phone_number" value={form.phone_number} onChange={handleChange} required placeholder="e.g. +919876543210" className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-3 text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100" />
+            </label>
+          </div>
+
+          <label className="block space-y-1.5 text-xs sm:text-sm">
+            <span className="font-bold text-slate-700">Additional Instructions / Medical Notes</span>
+            <textarea name="additional_info" value={form.additional_info} onChange={handleChange} rows="3" placeholder="Add room number, specific doctor instructions, or travel guidelines" className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-3 text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100" />
+          </label>
+
+          {status && (
+            <div className={`rounded-2xl p-4 text-xs sm:text-sm flex items-center gap-2 ${
+              status.type === 'success' ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 
+              status.type === 'error' ? 'bg-red-50 text-red-800 border border-red-200' : 'bg-slate-50 text-slate-700'
+            }`}>
+              {status.type === 'success' ? <CheckCircle2 size={18} className="shrink-0 text-emerald-600" /> : <AlertTriangle size={18} className="shrink-0 text-red-600" />}
+              <span>{status.message}</span>
+            </div>
+          )}
+
+          <button type="submit" disabled={loading} className="w-full rounded-2xl bg-red-600 px-6 py-4 text-xs sm:text-sm font-bold text-white shadow-sm transition hover:bg-red-700 active:scale-[0.99] disabled:opacity-50">
+            {loading ? 'Broadcasting...' : '🚨 Submit Emergency Request'}
+          </button>
+        </form>
+      </section>
+    </div>
+  )
+}
