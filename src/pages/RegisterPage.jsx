@@ -32,6 +32,8 @@ export default function RegisterPage() {
 
   const states = useMemo(() => Object.keys(locationData[form.country] || {}), [form.country])
   const cities = useMemo(() => (form.country && form.state ? locationData[form.country][form.state] || [] : []), [form.country, form.state])
+  const showCustomStateInput = form.state === 'Other' || (form.state && !states.includes(form.state))
+  const showCustomCityInput = form.city === 'Other' || (form.city && !cities.includes(form.city))
 
   const updateField = (e) => {
     const { name, value, type, checked } = e.target
@@ -301,10 +303,54 @@ export default function RegisterPage() {
                 <Input label="Address Line 1" name="addressLine1" value={form.addressLine1} onChange={updateField} placeholder="Street name, landmark, building number" />
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <Select label="Country" name="country" value={form.country} onChange={handleCountryChange} options={countries} />
-                  <Input label="State" name="state" value={form.state} onChange={updateField} placeholder="Enter your state" />
+                  <Select 
+                    label="State" 
+                    name="state" 
+                    value={states.includes(form.state) ? form.state : (form.state ? 'Other' : '')} 
+                    onChange={(e) => {
+                      const val = e.target.value
+                      if (val === 'Other') {
+                        setForm(current => ({ ...current, state: 'Other', city: '' }))
+                      } else {
+                        setForm(current => ({ ...current, state: val, city: '' }))
+                      }
+                    }} 
+                    options={['', ...states, 'Other']} 
+                  />
                 </div>
+                {showCustomStateInput && (
+                  <Input 
+                    label="Custom State Name" 
+                    name="state" 
+                    value={form.state === 'Other' ? '' : form.state} 
+                    onChange={updateField} 
+                    placeholder="Type your state name" 
+                  />
+                )}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <Input label="City" name="city" value={form.city} onChange={updateField} placeholder="Enter your city" />
+                  <Select 
+                    label="City" 
+                    name="city" 
+                    value={cities.includes(form.city) ? form.city : (form.city ? 'Other' : '')} 
+                    onChange={(e) => {
+                      const val = e.target.value
+                      if (val === 'Other') {
+                        setForm(current => ({ ...current, city: 'Other' }))
+                      } else {
+                        setForm(current => ({ ...current, city: val }))
+                      }
+                    }} 
+                    options={['', ...cities, 'Other']} 
+                  />
+                  {showCustomCityInput && (
+                    <Input 
+                      label="Custom City Name" 
+                      name="city" 
+                      value={form.city === 'Other' ? '' : form.city} 
+                      onChange={updateField} 
+                      placeholder="Type your city name" 
+                    />
+                  )}
                   <Input label="Pincode" name="pincode" value={form.pincode} onChange={updateField} placeholder="Enter your pincode" />
                 </div>
                 <label className="flex items-center gap-2 cursor-pointer pt-2 group">

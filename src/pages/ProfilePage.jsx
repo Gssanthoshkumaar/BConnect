@@ -3,6 +3,7 @@ import { AuthContext } from '../lib/auth'
 import { supabase, isSupabaseConfigured } from '../lib/supabaseClient'
 import { fetchReverseGeocode } from '../lib/utils'
 import Toast from '../components/Toast'
+import { ALL_STATES, STATES_AND_DISTRICTS } from '../lib/locationData'
 import { MapPin, ShieldCheck, Heart, User, Sparkles, LogOut } from 'lucide-react'
 
 export default function ProfilePage() {
@@ -187,29 +188,96 @@ export default function ProfilePage() {
                 />
               </label>
 
-              <label className="block space-y-1">
-                <span className="text-xs text-slate-500 font-semibold">City</span>
-                <input
-                  type="text"
-                  value={city}
-                  disabled={!editing}
-                  onChange={(e) => setCity(e.target.value)}
-                  placeholder="Enter city"
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 outline-none transition focus:border-red-500 disabled:opacity-75 disabled:bg-transparent"
-                />
-              </label>
+              {editing ? (
+                <>
+                  <label className="block space-y-1">
+                    <span className="text-xs text-slate-500 font-semibold">State</span>
+                    <select
+                      value={state}
+                      onChange={(e) => {
+                        const s = e.target.value
+                        setState(s)
+                        const districts = STATES_AND_DISTRICTS[s] || []
+                        if (districts.length > 0) {
+                          setCity(districts[0])
+                        } else {
+                          setCity('')
+                        }
+                      }}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 outline-none transition focus:border-red-500"
+                    >
+                      <option value="">Select State</option>
+                      {ALL_STATES.map((s) => (
+                        <option key={s} value={s}>{s}</option>
+                      ))}
+                    </select>
+                  </label>
 
-              <label className="block space-y-1">
-                <span className="text-xs text-slate-500 font-semibold">State</span>
-                <input
-                  type="text"
-                  value={state}
-                  disabled={!editing}
-                  onChange={(e) => setState(e.target.value)}
-                  placeholder="Enter state"
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 outline-none transition focus:border-red-500 disabled:opacity-75 disabled:bg-transparent"
-                />
-              </label>
+                  <label className="block space-y-1">
+                    <span className="text-xs text-slate-500 font-semibold">City</span>
+                    {STATES_AND_DISTRICTS[state] ? (
+                      <div className="space-y-2">
+                        <select
+                          value={STATES_AND_DISTRICTS[state].includes(city) ? city : 'Other'}
+                          onChange={(e) => {
+                            const val = e.target.value
+                            if (val === 'Other') {
+                              setCity('Other')
+                            } else {
+                              setCity(val)
+                            }
+                          }}
+                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 outline-none transition focus:border-red-500"
+                        >
+                          {STATES_AND_DISTRICTS[state].map((c) => (
+                            <option key={c} value={c}>{c}</option>
+                          ))}
+                          <option value="Other">Other / Type manually</option>
+                        </select>
+                        {(!STATES_AND_DISTRICTS[state].includes(city) || city === 'Other') && (
+                          <input
+                            type="text"
+                            value={city === 'Other' ? '' : city}
+                            onChange={(e) => setCity(e.target.value)}
+                            placeholder="Type custom city/district"
+                            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 outline-none transition focus:border-red-500"
+                          />
+                        )}
+                      </div>
+                    ) : (
+                      <input
+                        type="text"
+                        value={city}
+                        onChange={(e) => setCity(e.target.value)}
+                        placeholder="Type city manually"
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 outline-none transition focus:border-red-500"
+                      />
+                    )}
+                  </label>
+                </>
+              ) : (
+                <>
+                  <label className="block space-y-1">
+                    <span className="text-xs text-slate-500 font-semibold">City</span>
+                    <input
+                      type="text"
+                      value={city}
+                      disabled
+                      className="w-full rounded-xl border border-slate-200 bg-transparent px-3 py-2.5 outline-none opacity-75"
+                    />
+                  </label>
+
+                  <label className="block space-y-1">
+                    <span className="text-xs text-slate-500 font-semibold">State</span>
+                    <input
+                      type="text"
+                      value={state}
+                      disabled
+                      className="w-full rounded-xl border border-slate-200 bg-transparent px-3 py-2.5 outline-none opacity-75"
+                    />
+                  </label>
+                </>
+              )}
 
               <label className="block space-y-1 sm:col-span-3 md:col-span-1">
                 <span className="text-xs text-slate-500 font-semibold">Country</span>
