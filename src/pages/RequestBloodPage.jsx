@@ -2,11 +2,59 @@ import { useContext, useState } from 'react'
 import { AuthContext } from '../lib/auth'
 import { CheckCircle2, ChevronRight, Calendar, Clock, AlertTriangle } from 'lucide-react'
 
+const CITIES_AND_HOSPITALS = {
+  "Madurai": [
+    "Government Rajaji Hospital",
+    "Meenakshi Mission Hospital & Research Centre",
+    "Apollo Speciality Hospitals, Lake Area",
+    "Velammal Medical College Hospital",
+    "Grace Kennett Hospital",
+    "Vadamalayan Hospitals"
+  ],
+  "Chennai": [
+    "Rajiv Gandhi Government General Hospital",
+    "Apollo Hospitals, Greams Road",
+    "Fortis Malar Hospital",
+    "Madras Medical Mission",
+    "MIOT International",
+    "Sri Ramachandra Medical Centre",
+    "SIMS Hospital"
+  ],
+  "Coimbatore": [
+    "Coimbatore Medical College Hospital (CMCH)",
+    "PSG Hospitals",
+    "G. Kuppuswamy Naidu Memorial Hospital (GKNM)",
+    "KMCH (Kovai Medical Center and Hospital)",
+    "Royal Care Super Speciality Hospital"
+  ],
+  "Trichy": [
+    "KAP Viswanathan Government Medical College",
+    "Apollo Speciality Hospitals, Trichy",
+    "Kauvery Hospital",
+    "Frontier Lifeline Hospital",
+    "Cethar Hospital"
+  ],
+  "Salem": [
+    "Government Mohan Kumaramangalam Medical College",
+    "Salem Gopi Hospital",
+    "Manipal Hospital, Salem",
+    "Salem Neuro Hospital"
+  ],
+  "Bangalore": [
+    "Narayana Health City",
+    "Manipal Hospital, Old Airport Road",
+    "Fortis Hospital, Bannerghatta Road",
+    "St. John's Medical College Hospital",
+    "Apollo Hospitals, Jayanagar"
+  ]
+}
+
 const initialState = {
   blood_group: 'O+',
   units: 1,
-  hospital_name: '',
-  city: '',
+  hospital_name: 'Government Rajaji Hospital',
+  city: 'Madurai',
+  custom_hospital_name: '',
   required_date: '', // Holds Date portion (YYYY-MM-DD)
   required_time_hour: '12',
   required_time_minute: '00',
@@ -25,7 +73,17 @@ export default function RequestBloodPage() {
 
   const handleChange = (event) => {
     const { name, value } = event.target
-    setForm((current) => ({ ...current, [name]: value }))
+    if (name === 'city') {
+      const firstHospital = CITIES_AND_HOSPITALS[value]?.[0] || 'Other'
+      setForm((current) => ({
+        ...current,
+        city: value,
+        hospital_name: firstHospital,
+        custom_hospital_name: ''
+      }))
+    } else {
+      setForm((current) => ({ ...current, [name]: value }))
+    }
   }
 
   const handleSubmit = async (event) => {
@@ -43,6 +101,7 @@ export default function RequestBloodPage() {
     
     const requestPayload = {
       ...form,
+      hospital_name: form.hospital_name === 'Other' ? form.custom_hospital_name : form.hospital_name,
       required_date: combinedDateTime
     }
 
@@ -91,14 +150,37 @@ export default function RequestBloodPage() {
             </label>
 
             <label className="space-y-1.5">
-              <span className="font-bold text-slate-700">Hospital / Blood Bank Name</span>
-              <input name="hospital_name" value={form.hospital_name} onChange={handleChange} placeholder="e.g. City General Hospital" required className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-3 text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100" />
+              <span className="font-bold text-slate-700">City / Location</span>
+              <select name="city" value={form.city} onChange={handleChange} className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-3 text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100">
+                {Object.keys(CITIES_AND_HOSPITALS).map(city => (
+                  <option key={city} value={city}>{city}</option>
+                ))}
+              </select>
             </label>
 
             <label className="space-y-1.5">
-              <span className="font-bold text-slate-700">City / Location</span>
-              <input name="city" value={form.city} onChange={handleChange} placeholder="e.g. Chennai" required className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-3 text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100" />
+              <span className="font-bold text-slate-700">Hospital / Blood Bank Name</span>
+              <select name="hospital_name" value={form.hospital_name} onChange={handleChange} className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-3 text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100">
+                {(CITIES_AND_HOSPITALS[form.city] || []).map(hosp => (
+                  <option key={hosp} value={hosp}>{hosp}</option>
+                ))}
+                <option value="Other">Other / Type manually</option>
+              </select>
             </label>
+
+            {form.hospital_name === 'Other' && (
+              <label className="space-y-1.5 sm:col-span-2">
+                <span className="font-bold text-slate-700">Specify Hospital Name</span>
+                <input
+                  name="custom_hospital_name"
+                  value={form.custom_hospital_name}
+                  onChange={handleChange}
+                  placeholder="Enter custom hospital name"
+                  required
+                  className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-3 text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100"
+                />
+              </label>
+            )}
           </div>
 
           {/* Date & Time with explicit AM/PM block */}
