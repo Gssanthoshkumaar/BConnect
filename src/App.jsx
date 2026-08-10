@@ -194,6 +194,10 @@ function App() {
           
           setRealtimeAlert(newNote);
           
+          setTimeout(() => {
+            setRealtimeAlert(null);
+          }, 5000);
+          
           // Show browser notification popup
           if ('Notification' in window && Notification.permission === 'granted') {
             new Notification(newNote.title, {

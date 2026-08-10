@@ -70,8 +70,8 @@ export default function PageShell({ children }) {
                 <div className="p-2 text-slate-700 hover:text-red-655 hover:bg-slate-100 rounded-full transition">
                   <Bell size={24} className="stroke-[2.2]" />
                 </div>
-                {showTempBadge && unreadCount > 0 && (
-                  <span className="absolute bottom-[-10px] bg-red-600 text-white text-[9px] font-black px-1.5 py-0.5 rounded-md min-w-[20px] text-center border border-white shadow-xs animate-bounce">
+                {unreadCount > 0 && (
+                  <span className="absolute bottom-[-10px] bg-red-600 text-white text-[9px] font-black px-1.5 py-0.5 rounded-md min-w-[20px] text-center border border-white shadow-xs">
                     {unreadCount}
                   </span>
                 )}
