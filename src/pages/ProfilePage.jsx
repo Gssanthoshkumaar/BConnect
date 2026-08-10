@@ -3,10 +3,10 @@ import { AuthContext } from '../lib/auth'
 import { supabase, isSupabaseConfigured } from '../lib/supabaseClient'
 import { fetchReverseGeocode } from '../lib/utils'
 import Toast from '../components/Toast'
-import { MapPin, ShieldCheck, Heart, User, Sparkles } from 'lucide-react'
+import { MapPin, ShieldCheck, Heart, User, Sparkles, LogOut } from 'lucide-react'
 
 export default function ProfilePage() {
-  const { profile, setProfile, setGlobalLoading } = useContext(AuthContext)
+  const { profile, setProfile, setGlobalLoading, signOut } = useContext(AuthContext)
   const [editing, setEditing] = useState(false)
   const [bio, setBio] = useState(profile?.additional_info || '')
   const [addressLine1, setAddressLine1] = useState(profile?.address_line1 || '')
@@ -24,6 +24,16 @@ export default function ProfilePage() {
       setCountry(profile.country || 'India')
     }
   }, [profile])
+
+  const handleLogout = async () => {
+    try {
+      await signOut()
+      setNotice({ type: 'success', message: 'Logged out successfully!' })
+    } catch (err) {
+      console.error('Logout failed:', err)
+      setNotice({ type: 'error', message: 'Failed to logout. Please try again.' })
+    }
+  }
 
   const handleGPSDetect = () => {
     if (!navigator.geolocation) {
@@ -119,13 +129,23 @@ export default function ProfilePage() {
               <h1 className="mt-1 text-2xl font-extrabold text-slate-900">{profile?.full_name || 'Donor Profile'}</h1>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => setEditing((current) => !current)}
-            className="rounded-full border border-slate-200 bg-white px-5 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 transition"
-          >
-            {editing ? 'Cancel' : 'Edit profile'}
-          </button>
+          <div className="flex gap-2.5">
+            <button
+              type="button"
+              onClick={() => setEditing((current) => !current)}
+              className="rounded-full border border-slate-200 bg-white px-5 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 transition"
+            >
+              {editing ? 'Cancel' : 'Edit profile'}
+            </button>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="inline-flex items-center gap-1.5 rounded-full border border-red-200 bg-red-50 px-5 py-2.5 text-xs font-bold text-red-600 hover:bg-red-100 transition"
+            >
+              <LogOut size={13} />
+              <span>Logout</span>
+            </button>
+          </div>
         </div>
 
         {/* View/Edit Grid */}
