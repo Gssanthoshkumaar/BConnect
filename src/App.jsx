@@ -167,6 +167,44 @@ function App() {
     };
   }, []);
 
+  // Real-time notification subscription hook
+  useEffect(() => {
+    if (!isSupabaseConfigured || !session?.user?.id) return;
+
+    const channel = supabase
+      .channel(`user-notifications-${session.user.id}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'notifications',
+          filter: `user_id=eq.${session.user.id}`
+        },
+        (payload) => {
+          const newNote = payload.new;
+          // Prepend new notification to state
+          setNotifications((current) => {
+            if (current.some(n => n.id === newNote.id)) return current;
+            return [newNote, ...current];
+          });
+          
+          // Show browser notification popup
+          if ('Notification' in window && Notification.permission === 'granted') {
+            new Notification(newNote.title, {
+              body: newNote.body,
+              icon: '/favicon.png'
+            });
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [session?.user?.id]);
+
   const loadProfile = async (user) => {
     const fallbackProfile = {
       id: user.id,
