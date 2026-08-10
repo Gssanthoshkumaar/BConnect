@@ -68,37 +68,6 @@ export default function PageShell({ children }) {
 
           {/* Header Controls: Perspective Switcher & User State */}
           <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2.5">
-            {/* Viewport Perspective Switcher Pill */}
-            <div className="inline-flex items-center rounded-full border border-slate-200 bg-white p-1 shadow-sm">
-              <button
-                type="button"
-                onClick={() => setPerspective('auto')}
-                className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold transition ${perspective === 'auto' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
-                title="Auto responsive viewport adaptation"
-              >
-                <Sparkles size={13} />
-                <span>Auto</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setPerspective('mobile')}
-                className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold transition ${perspective === 'mobile' ? 'bg-red-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
-                title="Mobile App Device Frame view"
-              >
-                <Smartphone size={13} />
-                <span>Mobile</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setPerspective('desktop')}
-                className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold transition ${perspective === 'desktop' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
-                title="Desktop widescreen view"
-              >
-                <Monitor size={13} />
-                <span>Desktop</span>
-              </button>
-            </div>
-
             {/* Location Pill */}
             <div className="relative">
               <button
