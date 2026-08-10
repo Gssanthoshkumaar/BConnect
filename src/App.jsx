@@ -378,6 +378,7 @@ function App() {
         }
       } catch (insertErr) {
         console.error('Supabase request insertion error:', insertErr);
+        throw insertErr;
       }
     }
 

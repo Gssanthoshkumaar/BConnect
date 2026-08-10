@@ -233,7 +233,7 @@ export default function RequestBloodPage() {
       setForm(initialState)
     } catch (err) {
       console.error('Request broadcast failed:', err)
-      setStatus({ type: 'error', message: 'Failed to broadcast request. Please try again.' })
+      setStatus({ type: 'error', message: `Failed to broadcast: ${err.message || 'Please try again.'}` })
     } finally {
       setLoading(false)
     }
