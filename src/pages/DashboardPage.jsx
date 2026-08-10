@@ -2,44 +2,137 @@ import { useContext, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AuthContext } from '../lib/auth'
 import { supabase, isSupabaseConfigured } from '../lib/supabaseClient'
-import { AlertCircle, HeartPulse, Bell, Award, ShieldCheck } from 'lucide-react'
+import { AlertCircle, HeartPulse, Bell, Award, ShieldCheck, Check, X } from 'lucide-react'
 
 export default function DashboardPage() {
-  const { profile, setGlobalLoading } = useContext(AuthContext)
+  const { profile, setProfile, setGlobalLoading } = useContext(AuthContext)
   
   const [dashboardRequests, setDashboardRequests] = useState([])
   const [dashboardNotifications, setDashboardNotifications] = useState([])
+  const [incomingRequests, setIncomingRequests] = useState([])
+  const [sentRequests, setSentRequests] = useState([])
   
-  useEffect(() => {
-    const fetchDashboardData = async () => {
-      setGlobalLoading?.({ isVisible: true, message: 'Loading your dashboard...' })
-      
-      try {
-        if (!isSupabaseConfigured) {
-          // Fake delay to show loading screen for local preview
-          await new Promise(r => setTimeout(r, 600))
-          setDashboardRequests([])
-          setDashboardNotifications([])
-          return
-        }
-
-        const [requestsRes, notificationsRes] = await Promise.all([
-          supabase.from('blood_requests').select('*').eq('status', 'OPEN').order('created_at', { ascending: false }).limit(2),
-          supabase.from('notifications').select('*').order('created_at', { ascending: false }).limit(3)
-        ])
-
-        if (requestsRes.data) setDashboardRequests(requestsRes.data)
-        if (notificationsRes.data) setDashboardNotifications(notificationsRes.data)
-        
-      } catch (error) {
-        console.error('Failed to load dashboard data:', error)
-      } finally {
-        setGlobalLoading?.({ isVisible: false, message: '' })
+  const fetchDashboardData = async () => {
+    if (!profile?.id) return
+    setGlobalLoading?.({ isVisible: true, message: 'Loading your dashboard...' })
+    
+    try {
+      if (!isSupabaseConfigured) {
+        await new Promise(r => setTimeout(r, 600))
+        setDashboardRequests([])
+        setDashboardNotifications([])
+        return
       }
-    }
 
+      const [requestsRes, notificationsRes, incomingRes, sentRes] = await Promise.all([
+        supabase.from('blood_requests').select('*').eq('status', 'OPEN').order('created_at', { ascending: false }).limit(2),
+        supabase.from('notifications').select('*').eq('user_id', profile.id).order('created_at', { ascending: false }).limit(3),
+        supabase.from('donation_requests').select('*').eq('donor_id', profile.id).order('created_at', { ascending: false }),
+        supabase.from('donation_requests').select('*').eq('requester_id', profile.id).order('created_at', { ascending: false })
+      ])
+
+      if (requestsRes.data) setDashboardRequests(requestsRes.data)
+      if (notificationsRes.data) setDashboardNotifications(notificationsRes.data)
+      if (incomingRes.data) setIncomingRequests(incomingRes.data)
+      if (sentRes.data) setSentRequests(sentRes.data)
+      
+    } catch (error) {
+      console.error('Failed to load dashboard data:', error)
+    } finally {
+      setGlobalLoading?.({ isVisible: false, message: '' })
+    }
+  }
+
+  useEffect(() => {
     fetchDashboardData()
-  }, [])
+  }, [profile])
+
+  const handleAcceptRequest = async (req) => {
+    setGlobalLoading?.({ isVisible: true, message: 'Accepting donation request...' })
+    try {
+      // 1. Update request status to 'Accepted'
+      const { error: updateErr } = await supabase
+        .from('donation_requests')
+        .update({ status: 'Accepted' })
+        .eq('id', req.id)
+      if (updateErr) throw updateErr
+
+      // 2. Award points and donation count to donor profile
+      const newPoints = (profile?.points || 0) + 100
+      const newDonations = (profile?.donation_count || 0) + 1
+      const { error: profileErr } = await supabase
+        .from('profiles')
+        .update({ points: newPoints, donation_count: newDonations })
+        .eq('id', profile.id)
+      if (profileErr) throw profileErr
+      setProfile((prev) => ({ ...prev, points: newPoints, donation_count: newDonations }))
+
+      // 3. Create donation history record for donor
+      await supabase.from('donation_history').insert({
+        donor_id: profile.id,
+        patient_name: req.requester_name || 'Requester',
+        hospital_name: req.hospital_name || 'Emergency Location',
+        blood_group: req.blood_group || 'O+',
+        units: req.units || 1,
+        status: 'Completed',
+        reward_points: 100
+      })
+
+      // 4. Send notification back to the requester
+      await supabase.from('notifications').insert({
+        user_id: req.requester_id,
+        title: '✅ Donation Request Accepted!',
+        body: `${profile?.full_name || 'A donor'} has accepted your blood request for ${req.blood_group}! Contact them at ${profile?.phone_number || 'N/A'}.`,
+        severity: 'HIGH',
+        status: 'unread'
+      })
+
+      // 5. Send real SMS notification back to the requester
+      if (req.contact_number) {
+        await fetch('/api/send-sms', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            to: req.contact_number,
+            message: `B Connect: ${profile?.full_name || 'A donor'} has accepted your blood request! Contact: ${profile?.phone_number || 'N/A'}.`
+          })
+        }).catch(console.warn)
+      }
+
+      await fetchDashboardData()
+    } catch (err) {
+      console.error('Accept request failed:', err)
+    } finally {
+      setGlobalLoading?.({ isVisible: false, message: '' })
+    }
+  }
+
+  const handleDeclineRequest = async (req) => {
+    setGlobalLoading?.({ isVisible: true, message: 'Declining request...' })
+    try {
+      // 1. Update request status to 'Declined'
+      const { error: updateErr } = await supabase
+        .from('donation_requests')
+        .update({ status: 'Declined' })
+        .eq('id', req.id)
+      if (updateErr) throw updateErr
+
+      // 2. Send notification back to the requester
+      await supabase.from('notifications').insert({
+        user_id: req.requester_id,
+        title: '❌ Donation Request Declined',
+        body: `${profile?.full_name || 'A donor'} was unable to accept your request at this time.`,
+        severity: 'MEDIUM',
+        status: 'unread'
+      })
+
+      await fetchDashboardData()
+    } catch (err) {
+      console.error('Decline request failed:', err)
+    } finally {
+      setGlobalLoading?.({ isVisible: false, message: '' })
+    }
+  }
 
   return (
     <div className="space-y-6 sm:space-y-8">
@@ -133,6 +226,111 @@ export default function DashboardPage() {
                   <p className="text-xs sm:text-sm font-bold text-slate-900">{note.title}</p>
                   <p className="mt-1 text-xs text-slate-600 leading-relaxed">{note.body}</p>
                   <p className="mt-2 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">{note.time}</p>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* Direct Donation Requests Section */}
+      <section className="grid gap-6 lg:grid-cols-2">
+        {/* Incoming Donation Requests Card */}
+        <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
+          <div className="border-b border-slate-100 pb-3">
+            <p className="text-xs font-bold uppercase tracking-[0.28em] text-red-600">Pending Actions</p>
+            <h2 className="text-lg font-bold text-slate-900 mt-0.5">Donation Requests Received</h2>
+          </div>
+          <div className="space-y-3">
+            {incomingRequests.length === 0 ? (
+              <div className="rounded-2xl border border-slate-100 bg-slate-50/80 p-6 text-center text-xs sm:text-sm text-slate-500">
+                No direct donation requests received yet.
+              </div>
+            ) : (
+              incomingRequests.map((req) => (
+                <div key={req.id} className="rounded-2xl border border-slate-100 bg-slate-50 p-4 space-y-3">
+                  <div className="flex justify-between items-start">
+                    <div>
+                      <p className="text-xs font-bold text-red-600 uppercase tracking-wide">{req.blood_group} Needed</p>
+                      <h4 className="text-sm font-bold text-slate-900 mt-0.5">From: {req.requester_name}</h4>
+                      <p className="text-xs text-slate-500 mt-0.5">📍 Location: {req.hospital_name}</p>
+                    </div>
+                    <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                      req.status === 'Pending' ? 'bg-amber-100 text-amber-700' :
+                      req.status === 'Accepted' ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'
+                    }`}>
+                      {req.status}
+                    </span>
+                  </div>
+
+                  {req.safe_message && (
+                    <div className="bg-white border border-slate-150 rounded-xl p-2.5 text-xs text-slate-650 italic">
+                      "{req.safe_message}"
+                    </div>
+                  )}
+
+                  {req.status === 'Pending' && (
+                    <div className="flex gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => handleAcceptRequest(req)}
+                        className="flex-1 inline-flex justify-center items-center gap-1 rounded-full bg-emerald-600 py-2 text-xs font-bold text-white hover:bg-emerald-700 transition"
+                      >
+                        <Check size={14} /> Accept Request
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeclineRequest(req)}
+                        className="flex-1 inline-flex justify-center items-center gap-1 rounded-full bg-red-100 py-2 text-xs font-bold text-red-600 hover:bg-red-200 transition"
+                      >
+                        <X size={14} /> Decline
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+
+        {/* Sent Donation Requests Card */}
+        <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
+          <div className="border-b border-slate-100 pb-3">
+            <p className="text-xs font-bold uppercase tracking-[0.28em] text-red-600">Track Requests</p>
+            <h2 className="text-lg font-bold text-slate-900 mt-0.5">Sent Donation Requests Status</h2>
+          </div>
+          <div className="space-y-3">
+            {sentRequests.length === 0 ? (
+              <div className="rounded-2xl border border-slate-100 bg-slate-50/80 p-6 text-center text-xs sm:text-sm text-slate-500">
+                You haven't sent any direct donation requests yet.
+              </div>
+            ) : (
+              sentRequests.map((req) => (
+                <div key={req.id} className="rounded-2xl border border-slate-100 bg-slate-50 p-4 space-y-3">
+                  <div className="flex justify-between items-start">
+                    <div>
+                      <p className="text-xs font-bold text-red-600 uppercase tracking-wide">{req.blood_group} Requested</p>
+                      <p className="text-xs text-slate-500 mt-0.5">📍 Hospital: {req.hospital_name}</p>
+                    </div>
+                    <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                      req.status === 'Pending' ? 'bg-amber-100 text-amber-700' :
+                      req.status === 'Accepted' ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'
+                    }`}>
+                      {req.status}
+                    </span>
+                  </div>
+                  
+                  {req.safe_message && (
+                    <div className="bg-white border border-slate-150 rounded-xl p-2.5 text-xs text-slate-650 italic">
+                      "{req.safe_message}"
+                    </div>
+                  )}
+                  
+                  {req.status === 'Accepted' && (
+                    <div className="bg-emerald-50 border border-emerald-150 rounded-xl p-2.5 text-[11px] text-emerald-800 font-medium">
+                      💡 Donor accepted! You can call them directly to coordinate donation support.
+                    </div>
+                  )}
                 </div>
               ))
             )}

@@ -1,18 +1,31 @@
-import { useState, useMemo, useContext } from 'react'
-import { Link } from 'react-router-dom'
+import { useState, useMemo, useContext, useEffect } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import { AuthContext } from '../lib/auth.js'
 import { supabase, isSupabaseConfigured } from '../lib/supabaseClient'
 import Toast from '../components/Toast'
-import { Filter, SlidersHorizontal, ChevronDown, Check, Phone, ShieldCheck } from 'lucide-react'
+import { Filter, SlidersHorizontal, ChevronDown, Check, Phone, ShieldCheck, X } from 'lucide-react'
 
 export default function FindBloodPage() {
-  const { donors } = useContext(AuthContext)
+  const { donors, profile } = useContext(AuthContext)
+  const navigate = useNavigate()
   const [selectedGroup, setSelectedGroup] = useState('All')
   const [maxDistance, setMaxDistance] = useState('20')
   const [availabilityFilter, setAvailabilityFilter] = useState('All')
   const [verifiedOnly, setVerifiedOnly] = useState(false)
   const [showMobileFilters, setShowMobileFilters] = useState(false)
   const [notice, setNotice] = useState({ type: 'info', message: '' })
+
+  // Modal form states
+  const [requestModalDonor, setRequestModalDonor] = useState(null)
+  const [requestHospital, setRequestHospital] = useState('')
+  const [requestMessage, setRequestMessage] = useState('')
+  const [requestPhone, setRequestPhone] = useState('')
+
+  useEffect(() => {
+    if (profile?.phone_number) {
+      setRequestPhone(profile.phone_number)
+    }
+  }, [profile])
 
   const filteredDonors = useMemo(() => {
     return donors.filter((donor) => {
@@ -24,24 +37,50 @@ export default function FindBloodPage() {
     })
   }, [selectedGroup, maxDistance, availabilityFilter, verifiedOnly])
 
-  const handleRequestDonation = async (donor) => {
-    if (!donor) return
+  const handleRequestDonation = (donor) => {
+    if (!profile) {
+      setNotice({ type: 'warning', message: 'You must be logged in to request a donation.' })
+      setTimeout(() => navigate('/login'), 2000)
+      return
+    }
+    setRequestModalDonor(donor)
+  }
+
+  const handleRequestDonationSubmit = async (e) => {
+    e.preventDefault()
+    if (!requestModalDonor) return
+
+    const donor = requestModalDonor
+    setRequestModalDonor(null) // Close modal
     
-    setNotice({ type: 'info', message: `Sending donation request to ${donor.name}...` })
+    setNotice({ type: 'info', message: `Sending request to ${donor.name}...` })
     
-    // 1. Insert notification in Supabase
+    // 1. Insert record in donation_requests
     if (isSupabaseConfigured) {
       try {
-        const { error } = await supabase.from('notifications').insert({
+        const { error } = await supabase.from('donation_requests').insert({
+          requester_id: profile.id,
+          requester_name: profile.full_name || 'B Connect User',
+          donor_id: donor.id,
+          blood_group: donor.blood_group,
+          hospital_name: requestHospital || 'Emergency Location',
+          units: 1,
+          safe_message: requestMessage,
+          contact_number: requestPhone,
+          status: 'Pending'
+        })
+        if (error) throw error
+
+        // Also add row in notifications for the donor
+        await supabase.from('notifications').insert({
           user_id: donor.id,
-          title: '🚨 Emergency Donation Request',
-          body: 'A requester needs your blood type compatibility urgently. Please check your notifications or active requests feed.',
+          title: `🚨 Blood Request from ${profile.full_name || 'Requester'}`,
+          body: `Needs ${donor.blood_group} blood at ${requestHospital || 'Emergency Location'}. Safe Message: "${requestMessage || 'No extra notes'}"`,
           severity: 'HIGH',
           status: 'unread'
         })
-        if (error) throw error
       } catch (dbErr) {
-        console.warn('Failed to insert request notification:', dbErr)
+        console.warn('Failed to insert donation request to Supabase:', dbErr)
       }
     }
     
@@ -52,19 +91,23 @@ export default function FindBloodPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           to: donor.phone,
-          message: `B Connect Emergency Alert: You have received a blood donation request from a nearby user. Open B Connect to coordinate.`
+          message: `B Connect Alert: You have received a blood donation request from ${profile.full_name || 'a user'} for type ${donor.blood_group}. Open B Connect to view.`
         })
       })
       const result = await response.json()
       if (result.success) {
-        setNotice({ type: 'success', message: `✓ Donation request sent successfully to ${donor.name}!` })
+        setNotice({ type: 'success', message: `✓ Donation request successfully sent to ${donor.name}!` })
       } else {
         throw new Error(result.error || 'Failed to send SMS')
       }
     } catch (smsErr) {
       console.warn('SMS dispatch failed:', smsErr)
-      setNotice({ type: 'success', message: `✓ Request sent to ${donor.name}'s dashboard. (SMS failed: ${smsErr.message})` })
+      setNotice({ type: 'success', message: `✓ Request sent to ${donor.name}'s dashboard. (SMS failed)` })
     }
+
+    // Reset forms
+    setRequestHospital('')
+    setRequestMessage('')
   }
 
   return (
@@ -246,6 +289,80 @@ export default function FindBloodPage() {
           )}
         </div>
       </section>
+
+      {/* Donation Request Modal */}
+      {requestModalDonor && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs animate-[fadeIn_200ms_ease-out]">
+          <div className="w-full max-w-lg rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl space-y-4 relative animate-[scaleUp_200ms_ease-out]">
+            <button
+              type="button"
+              onClick={() => setRequestModalDonor(null)}
+              className="absolute top-4 right-4 p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-50 rounded-full transition"
+            >
+              <X size={18} />
+            </button>
+
+            <div>
+              <p className="text-xs font-bold uppercase tracking-[0.25em] text-red-600">Send Donation Request</p>
+              <h3 className="mt-1 text-lg font-bold text-slate-900">Request compatibility from {requestModalDonor.name}</h3>
+              <p className="mt-1 text-xs text-slate-500">The donor will receive a B Connect notification and Twilio SMS alert.</p>
+            </div>
+
+            <form onSubmit={handleRequestDonationSubmit} className="space-y-4">
+              <label className="block space-y-1.5 text-xs sm:text-sm">
+                <span className="font-bold text-slate-700">Hospital / Destination Location</span>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Apollo Hospital, Chennai"
+                  value={requestHospital}
+                  onChange={(e) => setRequestHospital(e.target.value)}
+                  className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100"
+                />
+              </label>
+
+              <label className="block space-y-1.5 text-xs sm:text-sm">
+                <span className="font-bold text-slate-700">Your Contact Mobile Number</span>
+                <input
+                  type="tel"
+                  required
+                  placeholder="e.g. +919876543210"
+                  value={requestPhone}
+                  onChange={(e) => setRequestPhone(e.target.value)}
+                  className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100"
+                />
+              </label>
+
+              <label className="block space-y-1.5 text-xs sm:text-sm">
+                <span className="font-bold text-slate-700">Optional Safe Message</span>
+                <textarea
+                  placeholder="Type an optional message detailing the case severity, patient name, etc..."
+                  value={requestMessage}
+                  onChange={(e) => setRequestMessage(e.target.value)}
+                  rows="3"
+                  className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100"
+                />
+              </label>
+
+              <div className="flex gap-3 pt-2">
+                <button
+                  type="submit"
+                  className="flex-1 rounded-full bg-red-600 px-5 py-3 text-xs font-bold text-white shadow-sm hover:bg-red-700 transition"
+                >
+                  🚀 Send Donation Request
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRequestModalDonor(null)}
+                  className="rounded-full border border-slate-200 bg-white px-5 py-3 text-xs font-bold text-slate-700 hover:bg-slate-50 transition"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
