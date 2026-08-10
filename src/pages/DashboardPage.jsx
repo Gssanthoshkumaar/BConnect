@@ -11,6 +11,30 @@ export default function DashboardPage() {
   const [dashboardNotifications, setDashboardNotifications] = useState([])
   const [incomingRequests, setIncomingRequests] = useState([])
   const [sentRequests, setSentRequests] = useState([])
+  const [showNotificationPrompt, setShowNotificationPrompt] = useState(false)
+
+  useEffect(() => {
+    if ('Notification' in window && Notification.permission === 'default') {
+      setShowNotificationPrompt(true)
+    }
+  }, [])
+
+  const handleRequestPermission = async () => {
+    if (!('Notification' in window)) return
+    try {
+      const permission = await Notification.requestPermission()
+      if (permission === 'granted') {
+        new Notification('🔔 Notifications Enabled!', {
+          body: 'You will now receive instant updates on your dashboard.',
+          icon: '/favicon.png'
+        })
+      }
+      setShowNotificationPrompt(false)
+    } catch (err) {
+      console.error('Failed to request notification permission:', err)
+      setShowNotificationPrompt(false)
+    }
+  }
   
   const fetchDashboardData = async () => {
     if (!profile?.id) return
@@ -136,6 +160,37 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-6 sm:space-y-8">
+      {/* Notification Permission Banner */}
+      {showNotificationPrompt && (
+        <div className="rounded-3xl border border-rose-100 bg-rose-50/50 p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 animate-in fade-in slide-in-from-top-4 duration-300">
+          <div className="flex items-start gap-3.5">
+            <div className="mt-1 rounded-2xl bg-red-100 p-2.5 text-red-600 shrink-0">
+              <Bell className="h-5 w-5 animate-bounce" />
+            </div>
+            <div className="space-y-1">
+              <h3 className="font-bold text-slate-900 text-sm sm:text-base">Enable Dashboard Notifications?</h3>
+              <p className="text-xs text-slate-500 max-w-lg leading-relaxed">
+                Allow notifications to receive instant alert popups on your phone and desktop as soon as a donor accepts your blood request.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+            <button
+              onClick={() => setShowNotificationPrompt(false)}
+              className="rounded-full border border-slate-200 bg-white hover:bg-slate-50 px-4 py-2 text-xs font-bold text-slate-500 transition"
+            >
+              Later
+            </button>
+            <button
+              onClick={handleRequestPermission}
+              className="rounded-full bg-red-650 hover:bg-red-700 px-5 py-2 text-xs font-bold text-white shadow-sm transition"
+            >
+              🔔 Allow Alerts
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Welcome Banner */}
       <section className="rounded-3xl border border-slate-200 bg-gradient-to-br from-red-600 to-rose-500 p-6 sm:p-8 text-white shadow-sm">
         <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
