@@ -344,7 +344,7 @@ function App() {
   };
 
   const addRequest = async (payload) => {
-    const newRequest = {
+    let finalRequest = {
       id: `req_${Date.now()}`,
       ...payload,
       requester_name: profile?.full_name || 'Anonymous Requester',
@@ -352,32 +352,9 @@ function App() {
       created_at: new Date().toISOString(),
     };
 
-    setRequests((current) => [newRequest, ...current]);
-    setStats((current) => ({ ...current, activeRequests: current.activeRequests + 1 }));
-
-    const matchedDonors = matchRequestToDonors(payload, donors).slice(0, 4);
-    const notification = {
-      id: `note_${Date.now()}`,
-      title: '?? Emergency Blood Request',
-      body: `${payload.blood_group} blood is needed near ${payload.city}. Hospital: ${payload.hospital_name}. ${payload.units} units required.`,
-      request_id: newRequest.id,
-      time: 'Just now',
-      severity: payload.emergency_level,
-      status: 'unread',
-      matched_donors: matchedDonors.map((donor) => ({ name: donor.name, distance_km: donor.distance_km })),
-    };
-
-    setNotifications((current) => [notification, ...current]);
-
-    if ('Notification' in window && Notification.permission === 'granted') {
-      new Notification('B Connect Alert', {
-        body: `${payload.blood_group} blood needed at ${payload.hospital_name}.`,
-      });
-    }
-
-    if (session?.user) {
+    if (session?.user && isSupabaseConfigured) {
       try {
-        await supabase.from('blood_requests').insert({
+        const { data, error } = await supabase.from('blood_requests').insert({
           requester_id: session.user.id,
           requester_name: profile?.full_name || 'Anonymous Requester',
           patient_name: payload.patient_name,
@@ -392,13 +369,41 @@ function App() {
           status: 'OPEN',
           created_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
-        });
+        }).select().single();
+
+        if (error) throw error;
+        if (data) {
+          finalRequest = data;
+        }
       } catch (insertErr) {
         console.error('Supabase request insertion error:', insertErr);
       }
     }
 
-    return newRequest;
+    setRequests((current) => [finalRequest, ...current]);
+    setStats((current) => ({ ...current, activeRequests: current.activeRequests + 1 }));
+
+    const matchedDonors = matchRequestToDonors(payload, donors).slice(0, 4);
+    const notification = {
+      id: `note_${Date.now()}`,
+      title: '🚨 Emergency Blood Request',
+      body: `${payload.blood_group} blood is needed near ${payload.city}. Hospital: ${payload.hospital_name}. ${payload.units} units required.`,
+      request_id: finalRequest.id,
+      time: 'Just now',
+      severity: payload.emergency_level,
+      status: 'unread',
+      matched_donors: matchedDonors.map((donor) => ({ name: donor.name, distance_km: donor.distance_km })),
+    };
+
+    setNotifications((current) => [notification, ...current]);
+
+    if ('Notification' in window && Notification.permission === 'granted') {
+      new Notification('B Connect Alert', {
+        body: `${payload.blood_group} blood needed at ${payload.hospital_name}.`,
+      });
+    }
+
+    return finalRequest;
   };
 
   const authValue = {
