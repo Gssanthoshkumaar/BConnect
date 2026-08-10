@@ -1,4 +1,4 @@
-import { useContext, useState, useEffect } from 'react'
+import { useContext, useState, useEffect, useRef } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { AuthContext } from '../lib/auth'
 import { Bell, Home, HeartPulse, MapPin, User, Smartphone, Monitor, Sparkles, PlusCircle } from 'lucide-react'
@@ -7,6 +7,20 @@ import BrandLogo from './BrandLogo'
 export default function PageShell({ children }) {
   const { user, profile, signOut, locationInfo, setLocationInfo, setLocationPreference, notifications } = useContext(AuthContext)
   const unreadCount = notifications ? notifications.filter(n => n.status === 'unread').length : 0
+  const [showTempBadge, setShowTempBadge] = useState(false)
+  const prevCountRef = useRef(unreadCount)
+
+  useEffect(() => {
+    if (unreadCount > prevCountRef.current) {
+      setShowTempBadge(true)
+      const timer = setTimeout(() => {
+        setShowTempBadge(false)
+      }, 5000)
+      return () => clearTimeout(timer)
+    }
+    prevCountRef.current = unreadCount
+  }, [unreadCount])
+
   const location = useLocation()
   const [showLocationMenu, setShowLocationMenu] = useState(false)
   const [perspective, setPerspective] = useState(() => {
@@ -39,7 +53,7 @@ export default function PageShell({ children }) {
           <div className="flex items-start justify-between">
             {/* Brand Logo & Subtitle */}
             <div className="flex items-center gap-3">
-              <BrandLogo size={42} className="shrink-0" />
+              <BrandLogo size={42} className="shrink-0" showText={false} />
               <div>
                 <h1 className="text-xl sm:text-2xl font-black tracking-wider text-slate-900">
                   <span className="text-red-600">B</span> CONNECT
@@ -56,8 +70,8 @@ export default function PageShell({ children }) {
                 <div className="p-2 text-slate-700 hover:text-red-655 hover:bg-slate-100 rounded-full transition">
                   <Bell size={24} className="stroke-[2.2]" />
                 </div>
-                {unreadCount > 0 && (
-                  <span className="absolute bottom-[-10px] bg-red-600 text-white text-[9px] font-black px-1.5 py-0.5 rounded-md min-w-[20px] text-center border border-white shadow-xs">
+                {showTempBadge && unreadCount > 0 && (
+                  <span className="absolute bottom-[-10px] bg-red-600 text-white text-[9px] font-black px-1.5 py-0.5 rounded-md min-w-[20px] text-center border border-white shadow-xs animate-bounce">
                     {unreadCount}
                   </span>
                 )}
