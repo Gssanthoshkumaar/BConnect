@@ -5,7 +5,8 @@ import { Bell, Home, HeartPulse, MapPin, User, Smartphone, Monitor, Sparkles, Pl
 import BrandLogo from './BrandLogo'
 
 export default function PageShell({ children }) {
-  const { user, profile, signOut, locationInfo, setLocationInfo, setLocationPreference } = useContext(AuthContext)
+  const { user, profile, signOut, locationInfo, setLocationInfo, setLocationPreference, notifications } = useContext(AuthContext)
+  const unreadCount = notifications ? notifications.filter(n => n.status === 'unread').length : 0
   const location = useLocation()
   const [showLocationMenu, setShowLocationMenu] = useState(false)
   const [perspective, setPerspective] = useState(() => {
@@ -34,52 +35,68 @@ export default function PageShell({ children }) {
     <div className={`min-h-screen bg-slate-50 text-slate-900 ${isMobileFrame ? 'pb-24' : 'pb-20 md:pb-8'}`}>
       <div className="max-w-[1500px] mx-auto px-3 sm:px-6 lg:px-8 py-3 sm:py-4">
         {/* Header */}
-        <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-slate-200/80 pb-4">
-          <div className="flex items-center justify-between gap-3">
-            <BrandLogo size={40} className="shrink-0" />
+        <header className="flex flex-col gap-4 border-b border-slate-200/80 pb-4">
+          <div className="flex items-start justify-between">
+            {/* Brand Logo & Subtitle */}
+            <div className="flex items-center gap-3">
+              <BrandLogo size={42} className="shrink-0" />
+              <div>
+                <h1 className="text-xl sm:text-2xl font-black tracking-wider text-slate-900">
+                  <span className="text-red-600">B</span> CONNECT
+                </h1>
+                <p className="text-[9px] sm:text-[10px] font-bold tracking-widest text-slate-500 uppercase mt-0.5">
+                  Connect • Donate • Save Lives
+                </p>
+              </div>
+            </div>
 
-            {/* Mobile Header Quick Actions */}
-            <div className="flex items-center gap-2 md:hidden">
-              <Link to="/notifications" className="relative p-2 text-slate-600 hover:text-red-600 rounded-full bg-white border border-slate-200">
-                <Bell size={18} />
-                <span className="absolute top-1 right-1 h-2 w-2 rounded-full bg-red-600 animate-ping" />
-                <span className="absolute top-1 right-1 h-2 w-2 rounded-full bg-red-600" />
+            {/* Quick Actions: Bell with centered count badge & Profile Avatar */}
+            <div className="flex items-center gap-3 sm:gap-4 mt-1">
+              <Link to="/notifications" className="relative flex flex-col items-center">
+                <div className="p-2 text-slate-700 hover:text-red-655 hover:bg-slate-100 rounded-full transition">
+                  <Bell size={24} className="stroke-[2.2]" />
+                </div>
+                {unreadCount > 0 && (
+                  <span className="absolute bottom-[-10px] bg-red-600 text-white text-[9px] font-black px-1.5 py-0.5 rounded-md min-w-[20px] text-center border border-white shadow-xs">
+                    {unreadCount}
+                  </span>
+                )}
               </Link>
+
               {user ? (
-                <Link to="/profile" className="flex h-9 w-9 items-center justify-center rounded-full bg-red-600 text-xs font-bold text-white shadow-sm">
-                  {profile?.full_name?.charAt(0) || 'U'}
-                </Link>
+                <div className="flex items-center gap-2 sm:gap-3">
+                  <Link to="/profile" className="flex h-10 w-10 items-center justify-center rounded-full bg-red-600 text-sm font-extrabold text-white shadow-sm hover:bg-red-750 transition">
+                    {profile?.full_name?.charAt(0) || 'U'}
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={signOut}
+                    className="hidden sm:inline-flex rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 transition"
+                  >
+                    Logout
+                  </button>
+                </div>
               ) : (
-                <Link to="/login" className="rounded-full bg-red-600 px-3 py-1.5 text-xs font-semibold text-white">
+                <Link to="/login" className="rounded-full bg-red-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-red-700 transition">
                   Login
                 </Link>
               )}
             </div>
           </div>
 
-          {/* Desktop Navigation */}
-          <nav className={`hidden ${isForceDesktop ? 'flex' : 'md:flex'} items-center gap-5 text-sm font-medium text-slate-600`}>
-            <Link to="/" className={location.pathname === '/' ? 'text-red-600 font-semibold' : 'hover:text-red-600'}>Home</Link>
-            <Link to="/find-blood" className={location.pathname === '/find-blood' ? 'text-red-600 font-semibold' : 'hover:text-red-600'}>Find Blood</Link>
-            <Link to="/request-blood" className={location.pathname === '/request-blood' ? 'text-red-600 font-semibold' : 'hover:text-red-600'}>Request Blood</Link>
-            <Link to="/donors" className={location.pathname === '/donors' ? 'text-red-600 font-semibold' : 'hover:text-red-600'}>Donors</Link>
-            <Link to="/dashboard" className={location.pathname === '/dashboard' ? 'text-red-600 font-semibold' : 'hover:text-red-600'}>Dashboard</Link>
-          </nav>
-
-          {/* Header Controls: Perspective Switcher & User State */}
-          <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2.5">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             {/* Location Pill */}
-            <div className="relative">
+            <div className="relative inline-block self-start">
               <button
                 type="button"
                 onClick={() => setShowLocationMenu((current) => !current)}
-                className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50"
+                className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-bold text-slate-700 shadow-sm transition hover:bg-slate-50"
               >
-                <MapPin size={14} className="text-red-600" />
+                <MapPin size={13} className="text-red-600" />
                 {locationInfo?.city ? locationInfo.city : 'Location'}
               </button>
               {showLocationMenu && (
-                <div className="absolute right-0 z-50 mt-2 w-56 rounded-2xl border border-slate-200 bg-white p-3 shadow-xl">
+                <div className="absolute left-0 z-50 mt-2 w-56 rounded-2xl border border-slate-200 bg-white p-3 shadow-xl">
                   <p className="text-xs font-semibold uppercase tracking-[0.24em] text-slate-400">Location Privacy</p>
                   <p className="mt-2 text-xs text-slate-600">Your exact location is private and is never shared publicly.</p>
                   <button
@@ -98,22 +115,14 @@ export default function PageShell({ children }) {
               )}
             </div>
 
-            {/* Desktop User Status & Logout */}
-            {user ? (
-              <div className="hidden sm:flex items-center gap-3">
-                <div className="text-right">
-                  <p className="text-xs font-semibold text-slate-900">{profile?.full_name || user.email}</p>
-                  <p className="text-[11px] text-slate-500">{profile?.blood_group || 'O+'} • {profile?.city || 'City'}</p>
-                </div>
-                <button type="button" onClick={signOut} className="rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50">
-                  Logout
-                </button>
-              </div>
-            ) : (
-              <Link to="/login" className="hidden sm:inline-flex rounded-full bg-red-600 px-4 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-red-700">
-                Login
-              </Link>
-            )}
+            {/* Navigation links for Desktop */}
+            <nav className={`hidden ${isForceDesktop ? 'flex' : 'md:flex'} items-center gap-5 text-xs sm:text-sm font-bold text-slate-600`}>
+              <Link to="/" className={location.pathname === '/' ? 'text-red-650 font-bold' : 'hover:text-red-650 transition'}>Home</Link>
+              <Link to="/find-blood" className={location.pathname === '/find-blood' ? 'text-red-650 font-bold' : 'hover:text-red-650 transition'}>Find Blood</Link>
+              <Link to="/request-blood" className={location.pathname === '/request-blood' ? 'text-red-650 font-bold' : 'hover:text-red-650 transition'}>Request Blood</Link>
+              <Link to="/donors" className={location.pathname === '/donors' ? 'text-red-650 font-bold' : 'hover:text-red-650 transition'}>Donors</Link>
+              <Link to="/dashboard" className={location.pathname === '/dashboard' ? 'text-red-650 font-bold' : 'hover:text-red-650 transition'}>Dashboard</Link>
+            </nav>
           </div>
         </header>
 
