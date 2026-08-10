@@ -8,7 +8,6 @@ import { Droplet, MapPin, Calendar, Clock, AlertTriangle, Check, ShieldCheck, He
 export default function DonorsPage() {
   const { requests, profile, setProfile, donors } = useContext(AuthContext)
   const [notice, setNotice] = useState({ type: 'info', message: '' })
-
   const handleAcceptRequest = async (request) => {
     if (!profile) {
       setNotice({ type: 'warning', message: 'You must be logged in to accept a request.' })
@@ -18,7 +17,9 @@ export default function DonorsPage() {
     setNotice({ type: 'info', message: 'Processing your request acceptance...' })
 
     try {
-      if (isSupabaseConfigured) {
+      const isMockRequest = String(request.id).startsWith('req_')
+
+      if (isSupabaseConfigured && !isMockRequest) {
         // 1. Update status of blood_request
         const { error: updateErr } = await supabase
           .from('blood_requests')
@@ -83,6 +84,11 @@ export default function DonorsPage() {
         } catch (smsErr) {
           console.warn('Acceptance SMS notice failed:', smsErr)
         }
+      }
+
+      if (isMockRequest) {
+        request.status = 'ACCEPTED'
+        request.donor_id = profile.id
       }
 
       setNotice({ type: 'success', message: 'Successfully accepted request! Thank you for donating. ❤️' })

@@ -37,7 +37,9 @@ export default function RequestDetailPage() {
     setSmsStatus('Processing request acceptance...')
     
     try {
-      if (isSupabaseConfigured) {
+      const isMockRequest = String(request.id).startsWith('req_')
+
+      if (isSupabaseConfigured && !isMockRequest) {
         // 1. Update status to ACCEPTED and map donor_id
         const { error: updateErr } = await supabase
           .from('blood_requests')
@@ -102,6 +104,11 @@ export default function RequestDetailPage() {
         } catch (smsErr) {
           console.warn('Acceptance SMS notice failed:', smsErr)
         }
+      }
+
+      if (isMockRequest) {
+        request.status = 'ACCEPTED'
+        request.donor_id = profile.id
       }
 
       window.location.reload()
