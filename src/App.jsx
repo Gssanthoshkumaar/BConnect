@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { supabase, isSupabaseConfigured } from './lib/supabaseClient';
 import IntroSplash from './components/IntroSplash';
 import GlobalLoading from './components/GlobalLoading';
+import Toast from './components/Toast';
 import LocationPermissionModal from './components/LocationPermissionModal';
 import { matchRequestToDonors, fetchReverseGeocode } from './lib/utils';
 import { AuthContext } from './lib/auth.js';
@@ -44,6 +45,7 @@ function App() {
   const [initializing, setInitializing] = useState(true);
   const [showSplash, setShowSplash] = useState(true);
   const [globalLoading, setGlobalLoading] = useState({ isVisible: false, message: '' });
+  const [realtimeAlert, setRealtimeAlert] = useState(null);
   const [showLocationModal, setShowLocationModal] = useState(false);
   const [locationStatus, setLocationStatus] = useState(null);
   const [locationPreference, setLocationPreference] = useState(() => {
@@ -189,6 +191,8 @@ function App() {
             if (current.some(n => n.id === newNote.id)) return current;
             return [newNote, ...current];
           });
+          
+          setRealtimeAlert(newNote);
           
           // Show browser notification popup
           if ('Notification' in window && Notification.permission === 'granted') {
@@ -456,6 +460,13 @@ function App() {
       <BrowserRouter>
         {showSplash ? <IntroSplash onFinish={() => setShowSplash(false)} /> : null}
         <GlobalLoading isVisible={globalLoading.isVisible} message={globalLoading.message} />
+        {realtimeAlert && (
+          <Toast
+            message={`${realtimeAlert.title}: ${realtimeAlert.body}`}
+            type="success"
+            onDismiss={() => setRealtimeAlert(null)}
+          />
+        )}
         <LocationPermissionModal
           open={showLocationModal}
           onAllow={handleLocationAllow}
