@@ -43,7 +43,7 @@ function App() {
   const [history, setHistory] = useState([]);
   const [stats, setStats] = useState({ totalDonors: 0, activeRequests: 0, livesSaved: 0, citiesCovered: 0 });
   const [initializing, setInitializing] = useState(true);
-  const [showSplash, setShowSplash] = useState(true);
+  const [showSplash, setShowSplash] = useState(false);
   const [globalLoading, setGlobalLoading] = useState({ isVisible: false, message: '' });
   const [realtimeAlert, setRealtimeAlert] = useState(null);
   const [showLocationModal, setShowLocationModal] = useState(false);
