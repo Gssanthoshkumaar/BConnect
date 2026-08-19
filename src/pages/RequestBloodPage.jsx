@@ -1,6 +1,9 @@
-import { useContext, useState } from 'react'
+import { useContext, useEffect, useState } from 'react'
 import { AuthContext } from '../lib/auth'
-import { CheckCircle2, ChevronRight, Calendar, Clock, AlertTriangle } from 'lucide-react'
+import { CheckCircle2, Calendar, AlertTriangle } from 'lucide-react'
+import { validateEmergencyRequest } from '../lib/validation.js'
+import { createPilotRequest } from '../lib/pilotApi.js'
+import { isSupabaseConfigured, supabase } from '../lib/supabaseClient.js'
 
 const CITIES_AND_HOSPITALS = {
   "Ariyalur": [
@@ -174,8 +177,8 @@ const CITIES_AND_HOSPITALS = {
 const initialState = {
   blood_group: 'O+',
   units: 1,
-  hospital_name: 'Government Rajaji Hospital',
-  city: 'Madurai',
+  hospital_name: '',
+  city: '',
   custom_hospital_name: '',
   required_date: '', // Holds Date portion (YYYY-MM-DD)
   required_time_hour: '12',
@@ -183,15 +186,26 @@ const initialState = {
   required_time_period: 'AM',
   emergency_level: 'HIGH',
   patient_name: '',
-  phone_number: '',
   additional_info: '',
 }
 
 export default function RequestBloodPage() {
-  const { addRequest } = useContext(AuthContext)
+  const { user } = useContext(AuthContext)
   const [form, setForm] = useState(initialState)
   const [status, setStatus] = useState(null)
   const [loading, setLoading] = useState(false)
+  const [organizations, setOrganizations] = useState([])
+  const [organizationId, setOrganizationId] = useState('')
+  const [consentAccepted, setConsentAccepted] = useState(false)
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) return
+    supabase.from('pilot_organizations').select('id, display_name, city').eq('verification_status', 'VERIFIED').order('display_name')
+      .then(({ data }) => {
+        setOrganizations(data || [])
+        if (data?.length === 1) setOrganizationId(data[0].id)
+      })
+  }, [])
 
   const handleChange = (event) => {
     const { name, value } = event.target
@@ -210,30 +224,67 @@ export default function RequestBloodPage() {
 
   const handleSubmit = async (event) => {
     event.preventDefault()
-    if (!form.required_date) {
-      setStatus({ type: 'error', message: 'Please select a valid date.' })
+    const hour = (Number(form.required_time_hour) % 12) + (form.required_time_period === 'PM' ? 12 : 0)
+    const requiredAt = `${form.required_date}T${String(hour).padStart(2, '0')}:${form.required_time_minute}:00`
+    const hospitalName = form.hospital_name === 'Other' ? form.custom_hospital_name : form.hospital_name
+    const validation = validateEmergencyRequest({
+      patientName: form.patient_name,
+      bloodGroup: form.blood_group,
+      hospitalName,
+      city: form.city,
+      requiredAt,
+    })
+    if (!validation.valid) {
+      setStatus({ type: 'error', message: Object.values(validation.errors)[0] })
+      return
+    }
+    if (!consentAccepted) {
+      setStatus({ type: 'error', message: 'Confirm the pilot consent before submitting this request.' })
+      return
+    }
+    if (!isSupabaseConfigured || !user) {
+      setStatus({ type: 'error', message: 'The verified pilot is not connected in this environment. Contact the treating hospital directly for urgent help.' })
+      return
+    }
+    if (!organizationId) {
+      setStatus({ type: 'error', message: 'A verified pilot partner is not yet available. Contact the hospital directly for urgent help.' })
       return
     }
     
     setLoading(true)
-    setStatus({ type: 'loading', message: 'Broadcasting emergency request to nearby donors...' })
+    setStatus({ type: 'loading', message: 'Submitting your request for verified coordinator review...' })
 
     // Merge date, time, and AM/PM into required_date
     const combinedDateTime = `${form.required_date} ${form.required_time_hour}:${form.required_time_minute} ${form.required_time_period}`
     
     const requestPayload = {
       ...form,
-      hospital_name: form.hospital_name === 'Other' ? form.custom_hospital_name : form.hospital_name,
+      hospital_name: hospitalName,
       required_date: combinedDateTime
     }
 
     try {
-      await addRequest(requestPayload)
-      setStatus({ type: 'success', message: `Emergency request active! Registered required deadline: ${combinedDateTime}` })
+      await createPilotRequest({
+        requesterId: user.id,
+        organizationId,
+        request: {
+          patient_name: requestPayload.patient_name,
+          blood_group: requestPayload.blood_group,
+          units: Number(requestPayload.units),
+          hospital_name: requestPayload.hospital_name,
+          city: requestPayload.city,
+          required_date: requestPayload.required_date,
+          emergency_level: requestPayload.emergency_level,
+          additional_notes: requestPayload.additional_info || null,
+        },
+        userAgent: navigator.userAgent,
+      })
+      setStatus({ type: 'success', message: `Request submitted for verified coordinator review. Required deadline: ${combinedDateTime}` })
       setForm(initialState)
+      setConsentAccepted(false)
     } catch (err) {
       console.error('Request broadcast failed:', err)
-      setStatus({ type: 'error', message: `Failed to broadcast: ${err.message || 'Please try again.'}` })
+      setStatus({ type: 'error', message: `Request could not be submitted: ${err.message || 'Please try again.'}` })
     } finally {
       setLoading(false)
     }
@@ -244,11 +295,11 @@ export default function RequestBloodPage() {
       {/* Header card */}
       <section className="rounded-3xl border border-slate-200 bg-white p-6 sm:p-8 shadow-sm">
         <p className="inline-flex rounded-full bg-red-50 px-3.5 py-1 text-xs font-bold uppercase tracking-[0.28em] text-red-600">
-          Emergency Broadcast
+          Coordinator-reviewed request
         </p>
         <h1 className="mt-4 text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">Create Emergency Blood Request</h1>
         <p className="mt-2 text-xs sm:text-sm text-slate-600 leading-relaxed">
-          Broadcast your emergency details directly to active registered donors within your area.
+          Submit only the minimum necessary details. Requests are protected participant records, not public broadcasts; a verified coordinator should confirm every match.
         </p>
       </section>
 
@@ -274,6 +325,7 @@ export default function RequestBloodPage() {
             <label className="space-y-1.5">
               <span className="font-bold text-slate-700">City / Location</span>
               <select name="city" value={form.city} onChange={handleChange} className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-3 text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100">
+                <option value="" disabled>Select the city</option>
                 {Object.keys(CITIES_AND_HOSPITALS).map(city => (
                   <option key={city} value={city}>{city}</option>
                 ))}
@@ -283,6 +335,7 @@ export default function RequestBloodPage() {
             <label className="space-y-1.5">
               <span className="font-bold text-slate-700">Hospital / Blood Bank Name</span>
               <select name="hospital_name" value={form.hospital_name} onChange={handleChange} className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-3 text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100">
+                <option value="" disabled>Select a hospital or blood bank</option>
                 {(CITIES_AND_HOSPITALS[form.city] || []).map(hosp => (
                   <option key={hosp} value={hosp}>{hosp}</option>
                 ))}
@@ -344,6 +397,14 @@ export default function RequestBloodPage() {
           </div>
 
           <div className="border-t border-slate-100 pt-6 grid gap-6 sm:grid-cols-2 text-xs sm:text-sm">
+            <label className="space-y-1.5 sm:col-span-2">
+              <span className="font-bold text-slate-700">Verified pilot hospital or blood-bank</span>
+              <select value={organizationId} onChange={(event) => setOrganizationId(event.target.value)} required={isSupabaseConfigured} className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-3 text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100">
+                <option value="">Select the verified partner</option>
+                {organizations.map((organization) => <option key={organization.id} value={organization.id}>{organization.display_name}{organization.city ? ` — ${organization.city}` : ''}</option>)}
+              </select>
+              <span className="block text-xs leading-5 text-slate-500">A coordinator at this partner reviews the request before a donor match or contact release.</span>
+            </label>
             <label className="space-y-1.5">
               <span className="font-bold text-slate-700">Urgency Level</span>
               <select name="emergency_level" value={form.emergency_level} onChange={handleChange} className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-3 text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100">
@@ -354,19 +415,19 @@ export default function RequestBloodPage() {
             </label>
 
             <label className="space-y-1.5">
-              <span className="font-bold text-slate-700">Patient Reference Name</span>
-              <input name="patient_name" value={form.patient_name} onChange={handleChange} placeholder="Enter patient name" required className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-3 text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100" />
-            </label>
-
-            <label className="space-y-1.5">
-              <span className="font-bold text-slate-700">Emergency Contact Number</span>
-              <input name="phone_number" value={form.phone_number} onChange={handleChange} required placeholder="e.g. +919876543210" className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-3 text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100" />
+              <span className="font-bold text-slate-700">Patient reference</span>
+              <input name="patient_name" value={form.patient_name} onChange={handleChange} placeholder="Use initials or a non-identifying reference" required className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-3 text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100" />
             </label>
           </div>
 
           <label className="block space-y-1.5 text-xs sm:text-sm">
-            <span className="font-bold text-slate-700">Additional Instructions / Medical Notes</span>
-            <textarea name="additional_info" value={form.additional_info} onChange={handleChange} rows="3" placeholder="Add room number, specific doctor instructions, or travel guidelines" className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-3 text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100" />
+            <span className="font-bold text-slate-700">Coordination notes (optional)</span>
+            <textarea name="additional_info" value={form.additional_info} onChange={handleChange} rows="3" maxLength="500" placeholder="Share only non-medical coordination details; do not include phone numbers, addresses, or clinical records." className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-3 text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100" />
+          </label>
+
+          <label className="flex items-start gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-xs leading-5 text-slate-700">
+            <input type="checkbox" checked={consentAccepted} onChange={(event) => setConsentAccepted(event.target.checked)} className="mt-0.5 h-4 w-4 rounded border-slate-300 text-red-600 focus:ring-red-500" />
+            <span>I confirm I am authorised to submit this request, consent to minimum-necessary information being reviewed by the selected verified partner, and understand B Connect is not an emergency dispatch or clinical eligibility service.</span>
           </label>
 
           {status && (
@@ -380,7 +441,7 @@ export default function RequestBloodPage() {
           )}
 
           <button type="submit" disabled={loading} className="w-full rounded-2xl bg-red-600 px-6 py-4 text-xs sm:text-sm font-bold text-white shadow-sm transition hover:bg-red-700 active:scale-[0.99] disabled:opacity-50">
-            {loading ? 'Broadcasting...' : '🚨 Submit Emergency Request'}
+            {loading ? 'Submitting...' : 'Submit for coordinator review'}
           </button>
         </form>
       </section>

@@ -44,10 +44,6 @@ export default function RegisterPage() {
     setForm((current) => ({ ...current, country: e.target.value, state: '', city: '' }))
   }
 
-  const handleStateChange = (e) => {
-    setForm((current) => ({ ...current, state: e.target.value, city: '' }))
-  }
-
   const handleLocationPermission = () => {
     if (!navigator.geolocation) {
       setNotice({ type: 'warning', message: 'Location access is not available on this device.' })
@@ -125,9 +121,7 @@ export default function RegisterPage() {
       date_of_birth: form.dateOfBirth,
       last_donation_date: form.lastDonationDate,
       country: form.country, state: form.state, city: form.city,
-      address_line1: form.addressLine1,
       availability: 'Available',
-      points: 0, badges: [], is_admin: false,
     }
 
     if (!isSupabaseConfigured) {
@@ -147,11 +141,6 @@ export default function RegisterPage() {
       if (error) throw error
       if (data.user) {
         const profileToSave = { ...profilePayload, id: data.user.id }
-        try {
-          await supabase.from('profiles').upsert(profileToSave, { onConflict: 'id' })
-        } catch (pErr) {
-          console.warn('Profiles table sync notice:', pErr)
-        }
         
         if (data.session) {
           setProfile(profileToSave)
@@ -431,8 +420,8 @@ export default function RegisterPage() {
 function Input({ label, name, type = 'text', value, onChange, placeholder }) {
   return (
     <div>
-      <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">{label}</label>
-      <input type={type} name={name} value={value} onChange={onChange} placeholder={placeholder} className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-red-500 focus:ring-1 focus:ring-red-500" />
+      <label htmlFor={name} className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">{label}</label>
+      <input id={name} type={type} name={name} value={value} onChange={onChange} placeholder={placeholder} className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-red-500 focus:ring-1 focus:ring-red-500" />
     </div>
   )
 }
@@ -440,8 +429,8 @@ function Input({ label, name, type = 'text', value, onChange, placeholder }) {
 function Select({ label, name, value, onChange, options, disabled }) {
   return (
     <div>
-      <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">{label}</label>
-      <select name={name} value={value} onChange={onChange} disabled={disabled} className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-red-500 focus:ring-1 focus:ring-red-500 disabled:bg-slate-50 disabled:text-slate-400">
+      <label htmlFor={name} className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">{label}</label>
+      <select id={name} name={name} value={value} onChange={onChange} disabled={disabled} className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-red-500 focus:ring-1 focus:ring-red-500 disabled:bg-slate-50 disabled:text-slate-400">
         <option value="">Select...</option>
         {options.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
       </select>

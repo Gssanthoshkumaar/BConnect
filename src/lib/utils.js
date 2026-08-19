@@ -79,7 +79,7 @@ export function getVerificationScore(verified) {
   return verified ? 100 : 45
 }
 
-export function getDonationHistoryScore(lastDonationDate, donationCount) {
+export function getDonationHistoryScore(lastDonationDate) {
   const recentDays = lastDonationDate ? (Date.now() - new Date(lastDonationDate).getTime()) / (1000 * 3600 * 24) : 999
   if (recentDays >= 90) return 100
   if (recentDays >= 60) return 70

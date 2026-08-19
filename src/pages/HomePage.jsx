@@ -3,25 +3,18 @@ import { Link, useNavigate } from 'react-router-dom'
 import { AuthContext } from '../lib/auth'
 
 const howItWorks = [
-  { title: 'Create a request', description: 'Share the blood group, hospital and emergency details so nearby donors can respond quickly.' },
-  { title: 'Find nearby donors', description: 'Browse verified nearby donors and let the platform match based on compatibility and distance.' },
-  { title: 'Contact a donor', description: 'Use safe in-app contact options and share only what is needed for coordination.' },
-  { title: 'Complete donation', description: 'Mark the donation completed once the donor reaches the hospital and the medical team confirms it.' },
+  { title: 'Submit with consent', description: 'Share only the information needed for the verified partner to review your request.' },
+  { title: 'Partner review', description: 'A named hospital or blood-bank coordinator validates the request and follows its escalation process.' },
+  { title: 'Approved coordination', description: 'Donor suitability and the match are confirmed through the protected partner workflow.' },
+  { title: 'Hospital fulfilment', description: 'The treating hospital confirms the outcome; B Connect is not an emergency dispatch service.' },
 ]
 
 export default function HomePage() {
-  const { locationInfo, locationPreference, stats } = useContext(AuthContext)
+  const { locationInfo, locationPreference, profile } = useContext(AuthContext)
   const navigate = useNavigate()
   const [bloodGroup, setBloodGroup] = useState('O+')
   const [distance, setDistance] = useState('5')
   const [emergency, setEmergency] = useState('Any')
-
-  const homepageStats = useMemo(() => [
-    { label: 'Registered Donors', value: stats?.totalDonors || 0 },
-    { label: 'Successful Donations', value: stats?.livesSaved ? Math.floor(stats.livesSaved / 3) : 0 },
-    { label: 'Active Requests', value: stats?.activeRequests || 0 },
-    { label: 'Lives Supported', value: stats?.livesSaved || 0 },
-  ], [stats])
 
   const locationText = useMemo(() => {
     if (locationInfo?.city) return `Showing donors near ${locationInfo.city}`
@@ -47,31 +40,28 @@ export default function HomePage() {
               Find Blood. <span className="text-red-600">Save a Life.</span>
             </h1>
             <p className="text-xs sm:text-base leading-relaxed text-slate-600">
-              Connect directly with nearby verified blood donors during medical emergencies. Create requests, search compatible donors, and coordinate safely.
+              Find verified donors through a protected directory. B Connect keeps direct contact information private until a verified coordinator confirms the match.
             </p>
             <div className="inline-flex items-center gap-2 rounded-full border border-red-100 bg-red-50 px-3.5 py-1.5 text-xs font-semibold text-red-700">
               <span className="inline-flex h-2 w-2 rounded-full bg-red-600 animate-pulse" />
               <span>{locationText}</span>
             </div>
             <div className="pt-2 flex flex-col sm:flex-row gap-3">
-              <Link to="/request-blood" className="w-full sm:w-auto text-center rounded-2xl bg-red-600 px-6 py-3.5 text-xs sm:text-sm font-bold text-white shadow-sm hover:bg-red-700 transition">
-                🚨 Need Blood Urgently
+              <Link to={profile ? '/request-blood' : '/login'} className="w-full sm:w-auto text-center rounded-2xl bg-red-600 px-6 py-3.5 text-xs sm:text-sm font-bold text-white shadow-sm hover:bg-red-700 transition">
+                {profile ? 'Create protected emergency request' : 'Sign in to create emergency request'}
               </Link>
               <Link to="/donors" className="w-full sm:w-auto text-center rounded-2xl border border-red-100 bg-white px-6 py-3.5 text-xs sm:text-sm font-semibold text-red-600 shadow-sm hover:bg-red-50 transition">
-                Donate Blood
+                Browse safe donor directory
               </Link>
             </div>
+            <p className="text-xs leading-5 text-slate-500">For a life-threatening emergency, contact local emergency services or the hospital immediately; B Connect is not an emergency dispatch service.</p>
           </div>
 
-          {/* Stats Cards */}
-          <div className="grid grid-cols-2 gap-3 sm:gap-4 pt-4 lg:pt-0">
-            {homepageStats.map((item) => (
-              <div key={item.label} className="rounded-2xl sm:rounded-3xl border border-slate-100 bg-slate-50/80 p-4 sm:p-6 text-center shadow-xs">
-                <p className="text-2xl sm:text-3xl font-bold text-slate-900">{item.value}</p>
-                <p className="mt-1 text-[11px] sm:text-xs font-medium text-slate-500">{item.label}</p>
-              </div>
-            ))}
-          </div>
+          <aside className="max-w-sm rounded-3xl border border-amber-200 bg-amber-50 p-6 text-amber-950">
+            <p className="text-xs font-bold uppercase tracking-[0.24em] text-amber-700">Pilot status</p>
+            <h2 className="mt-2 text-xl font-bold">Operational metrics will be published only after partner verification.</h2>
+            <p className="mt-3 text-sm leading-6">We do not show unsupported donor, donation, or lives-saved counts during the controlled pilot.</p>
+          </aside>
         </div>
       </section>
 

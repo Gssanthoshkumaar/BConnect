@@ -1,38 +1,35 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { supabase, isSupabaseConfigured } from './lib/supabaseClient';
 import IntroSplash from './components/IntroSplash';
 import GlobalLoading from './components/GlobalLoading';
 import Toast from './components/Toast';
 import LocationPermissionModal from './components/LocationPermissionModal';
-import { matchRequestToDonors, fetchReverseGeocode } from './lib/utils';
+import { fetchReverseGeocode } from './lib/utils';
 import { AuthContext } from './lib/auth.js';
 import PageShell from './components/PageShell';
 import BrandLogo from './components/BrandLogo';
 import ProtectedRoute from './components/ProtectedRoute';
-import AdminRoute from './components/AdminRoute';
-import HomePage from './pages/HomePage';
-import LoginPage from './pages/LoginPage';
-import RegisterPage from './pages/RegisterPage';
-import ForgotPasswordPage from './pages/ForgotPasswordPage';
-import ResetPasswordPage from './pages/ResetPasswordPage';
-import DashboardPage from './pages/DashboardPage';
-import FindBloodPage from './pages/FindBloodPage';
-import RequestBloodPage from './pages/RequestBloodPage';
-import DonorsPage from './pages/DonorsPage.jsx';
-import RequestsPage from './pages/RequestsPage';
-import RequestDetailPage from './pages/RequestDetailPage';
-import DonorDetailPage from './pages/DonorDetailPage';
-import NotificationsPage from './pages/NotificationsPage';
-import DonationHistoryPage from './pages/DonationHistoryPage';
-import LeaderboardPage from './pages/LeaderboardPage';
-import ProfilePage from './pages/ProfilePage';
-import SettingsPage from './pages/SettingsPage';
-import AdminPage from './pages/AdminPage';
-import AdminUsersPage from './pages/AdminUsersPage';
-import AdminRequestsPage from './pages/AdminRequestsPage';
-import AdminReportsPage from './pages/AdminReportsPage';
-import NotFoundPage from './pages/NotFoundPage';
+
+const HomePage = lazy(() => import('./pages/HomePage'));
+const LoginPage = lazy(() => import('./pages/LoginPage'));
+const RegisterPage = lazy(() => import('./pages/RegisterPage'));
+const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage'));
+const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage'));
+const DashboardPage = lazy(() => import('./pages/DashboardPage'));
+const FindBloodPage = lazy(() => import('./pages/FindBloodPage'));
+const RequestBloodPage = lazy(() => import('./pages/RequestBloodPage'));
+const DonorsPage = lazy(() => import('./pages/DonorsPage.jsx'));
+const RequestsPage = lazy(() => import('./pages/RequestsPage'));
+const RequestDetailPage = lazy(() => import('./pages/RequestDetailPage'));
+const DonorDetailPage = lazy(() => import('./pages/DonorDetailPage'));
+const NotificationsPage = lazy(() => import('./pages/NotificationsPage'));
+const ProfilePage = lazy(() => import('./pages/ProfilePage'));
+const SettingsPage = lazy(() => import('./pages/SettingsPage'));
+const CoordinatorPage = lazy(() => import('./pages/CoordinatorPage'));
+const LegalPage = lazy(() => import('./pages/LegalPage'));
+const PartnerApplicationPage = lazy(() => import('./pages/PartnerApplicationPage'));
+const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
 
 function App() {
   const [session, setSession] = useState(null);
@@ -40,8 +37,6 @@ function App() {
   const [requests, setRequests] = useState([]);
   const [donors, setDonors] = useState([]);
   const [notifications, setNotifications] = useState([]);
-  const [history, setHistory] = useState([]);
-  const [stats, setStats] = useState({ totalDonors: 0, activeRequests: 0, livesSaved: 0, citiesCovered: 0 });
   const [initializing, setInitializing] = useState(true);
   const [showSplash, setShowSplash] = useState(false);
   const [globalLoading, setGlobalLoading] = useState({ isVisible: false, message: '' });
@@ -55,43 +50,60 @@ function App() {
   const [locationInfo, setLocationInfo] = useState(() => {
     if (typeof window === 'undefined') return null;
     const saved = window.localStorage.getItem('bconnect-location');
-    return saved ? JSON.parse(saved) : null;
+    if (!saved) return null;
+    try {
+      const { city = '', state = '', country = '', updatedAt = null, enabled = true } = JSON.parse(saved);
+      return { city, state, country, updatedAt, enabled };
+    } catch {
+      window.localStorage.removeItem('bconnect-location');
+      return null;
+    }
   });
+  const [language, setLanguage] = useState(() => {
+    if (typeof window === 'undefined') return 'en'
+    return window.localStorage.getItem('bconnect-language') || 'en'
+  });
+
+  useEffect(() => {
+    document.documentElement.lang = language
+    window.localStorage.setItem('bconnect-language', language)
+  }, [language])
 
   const fetchRealData = async (userId = session?.user?.id) => {
     if (!isSupabaseConfigured) return;
     try {
       const { data: profilesList, error: profilesErr } = await supabase
-        .from('profiles')
-        .select('*');
+        .from('donor_directory')
+        .select('user_id, display_name, blood_group, city, availability, donation_count, verified, last_donation_date')
+        .eq('availability', 'Available');
       if (profilesErr) throw profilesErr;
 
       if (profilesList) {
         const formattedDonors = profilesList.map(p => ({
-          id: p.id,
-          name: p.full_name || p.email?.split('@')[0] || 'Registered Donor',
+          id: p.user_id,
+          name: p.display_name || 'Registered Donor',
           blood_group: p.blood_group || 'O+',
           city: p.city || 'Unknown',
-          state: p.state || '',
-          country: p.country || 'India',
           availability: p.availability || 'Available',
           donation_count: p.donation_count || 0,
-          points: p.points || 0,
           verified: p.verified || false,
-          phone: p.phone_number || '',
-          distance_km: 1.2
+          last_donation_date: p.last_donation_date || null,
         }));
         setDonors(formattedDonors);
       }
 
-      const { data: requestsList, error: requestsErr } = await supabase
-        .from('blood_requests')
-        .select('*')
-        .order('created_at', { ascending: false });
-      if (requestsErr) throw requestsErr;
-
-      if (requestsList) {
+      let requestsList = [];
+      if (userId) {
+        const { data, error: requestsErr } = await supabase
+          .from('blood_requests')
+          .select('*')
+          .or(`requester_id.eq.${userId},assigned_donor_id.eq.${userId}`)
+          .order('created_at', { ascending: false });
+        if (requestsErr) throw requestsErr;
+        requestsList = data || [];
         setRequests(requestsList);
+      } else {
+        setRequests([]);
       }
 
       if (userId) {
@@ -107,20 +119,6 @@ function App() {
         setNotifications([]);
       }
 
-      const { data: historyList } = await supabase
-        .from('donation_history')
-        .select('*')
-        .order('donation_date', { ascending: false });
-      if (historyList) {
-        setHistory(historyList);
-      }
-
-      setStats({
-        totalDonors: profilesList ? profilesList.length : 0,
-        activeRequests: requestsList ? requestsList.filter(r => r.status === 'OPEN').length : 0,
-        livesSaved: historyList ? historyList.length * 3 : 0,
-        citiesCovered: profilesList ? new Set(profilesList.map(p => p.city).filter(Boolean)).size : 0
-      });
     } catch (error) {
       console.warn('Real data fetch skipped/failed:', error);
     }
@@ -168,6 +166,8 @@ function App() {
       }
       authListener.subscription.unsubscribe();
     };
+  // Auth is subscribed once; its callback always reads the session supplied by Supabase.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Real-time notification subscription hook
@@ -226,9 +226,6 @@ function App() {
       city: user.user_metadata?.city || 'Unknown',
       availability: user.user_metadata?.availability || 'Available',
       donation_count: user.user_metadata?.donation_count || 0,
-      points: user.user_metadata?.points || 0,
-      badges: user.user_metadata?.badges || [],
-      is_admin: user.user_metadata?.is_admin || false,
       avatar_url: user.user_metadata?.avatar_url || user.user_metadata?.picture || '',
     };
 
@@ -238,7 +235,11 @@ function App() {
     }
 
     try {
-      const { data, error } = await supabase.from('profiles').select('*').eq('id', user.id).maybeSingle();
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('id, email, full_name, phone_number, blood_group, date_of_birth, last_donation_date, country, state, city, availability, donation_count, verified, avatar_url, address_line1, additional_info, created_at, updated_at')
+        .eq('id', user.id)
+        .maybeSingle();
       if (error) {
         throw error;
       }
@@ -248,14 +249,21 @@ function App() {
         return data;
       }
 
-      const { error: upsertError } = await supabase.from('profiles').upsert({
+      const { error: insertError } = await supabase.from('profiles').insert({
         id: user.id,
         email: user.email,
-        ...fallbackProfile,
-      }, { onConflict: 'id' });
+        full_name: fallbackProfile.full_name,
+        phone_number: fallbackProfile.phone_number,
+        blood_group: fallbackProfile.blood_group,
+        country: fallbackProfile.country,
+        state: fallbackProfile.state,
+        city: fallbackProfile.city,
+        availability: fallbackProfile.availability,
+        avatar_url: fallbackProfile.avatar_url,
+      });
 
-      if (upsertError) {
-        throw upsertError;
+      if (insertError && insertError.code !== '23505') {
+        throw insertError;
       }
 
       setProfile(fallbackProfile);
@@ -274,9 +282,11 @@ function App() {
   };
 
   const persistLocation = (locObj) => {
-    setLocationInfo(locObj);
+    const { city = '', state = '', country = '', updatedAt = new Date().toISOString() } = locObj;
+    const privacySafeLocation = { city, state, country, updatedAt, enabled: true };
+    setLocationInfo(privacySafeLocation);
     setLocationPreference('enabled');
-    window.localStorage.setItem('bconnect-location', JSON.stringify(locObj));
+    window.localStorage.setItem('bconnect-location', JSON.stringify(privacySafeLocation));
     window.localStorage.setItem('bconnect-location-preference', 'enabled');
   };
 
@@ -295,8 +305,6 @@ function App() {
         setLocationStatus({ type: 'loading', message: 'Determining your city...' });
         const geo = await fetchReverseGeocode(lat, lon);
         const nextLocation = {
-          lat,
-          lon,
           city: geo.city,
           state: geo.state,
           country: geo.country,
@@ -329,7 +337,6 @@ function App() {
         const lon = position.coords.longitude;
         const geo = await fetchReverseGeocode(lat, lon);
         const nextLocation = {
-          lat, lon,
           city: geo.city, state: geo.state, country: geo.country,
           enabled: true, updatedAt: new Date().toISOString(),
         };
@@ -352,82 +359,15 @@ function App() {
     setShowLocationModal(false);
   };
 
-  const addRequest = async (payload) => {
-    let finalRequest = {
-      id: `req_${Date.now()}`,
-      ...payload,
-      requester_name: profile?.full_name || 'Anonymous Requester',
-      status: 'OPEN',
-      created_at: new Date().toISOString(),
-    };
-
-    if (session?.user && isSupabaseConfigured) {
-      try {
-        const { data, error } = await supabase.from('blood_requests').insert({
-          requester_id: session.user.id,
-          requester_name: profile?.full_name || 'Anonymous Requester',
-          patient_name: payload.patient_name,
-          blood_group: payload.blood_group,
-          units: Number(payload.units) || 1,
-          hospital_name: payload.hospital_name,
-          city: payload.city,
-          required_date: payload.required_date,
-          emergency_level: payload.emergency_level,
-          contact_number: payload.phone_number || payload.contact_number,
-          additional_notes: payload.additional_info || payload.additional_notes,
-          status: 'OPEN',
-          created_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        }).select().single();
-
-        if (error) throw error;
-        if (data) {
-          finalRequest = data;
-        }
-      } catch (insertErr) {
-        console.error('Supabase request insertion error:', insertErr);
-        throw insertErr;
-      }
-    }
-
-    setRequests((current) => [finalRequest, ...current]);
-    setStats((current) => ({ ...current, activeRequests: current.activeRequests + 1 }));
-
-    const matchedDonors = matchRequestToDonors(payload, donors).slice(0, 4);
-    const notification = {
-      id: `note_${Date.now()}`,
-      title: '🚨 Emergency Blood Request',
-      body: `${payload.blood_group} blood is needed near ${payload.city}. Hospital: ${payload.hospital_name}. ${payload.units} units required.`,
-      request_id: finalRequest.id,
-      time: 'Just now',
-      severity: payload.emergency_level,
-      status: 'unread',
-      matched_donors: matchedDonors.map((donor) => ({ name: donor.name, distance_km: donor.distance_km })),
-    };
-
-    setNotifications((current) => [notification, ...current]);
-
-    if ('Notification' in window && Notification.permission === 'granted') {
-      new Notification('B Connect Alert', {
-        body: `${payload.blood_group} blood needed at ${payload.hospital_name}.`,
-      });
-    }
-
-    return finalRequest;
-  };
-
   const authValue = {
     session,
     user: session?.user,
     profile,
     signOut,
     createProfile: loadProfile,
-    addRequest,
     requests,
     donors,
     notifications,
-    history,
-    stats,
     setProfile,
     locationInfo,
     setLocationInfo,
@@ -437,6 +377,8 @@ function App() {
     showLocationModal,
     setShowLocationModal,
     setGlobalLoading,
+    language,
+    setLanguage,
   };
 
   if (initializing) {
@@ -480,6 +422,7 @@ function App() {
           status={locationStatus}
           error={locationStatus?.type === 'error' ? locationStatus.message : null}
         />
+        <Suspense fallback={<div className="grid min-h-screen place-items-center bg-slate-50 text-sm font-semibold text-slate-600" role="status">Loading B Connect…</div>}>
         <Routes>
           <Route path="/" element={<PageShell><HomePage /></PageShell>} />
           <Route path="/login" element={<LoginPage />} />
@@ -494,16 +437,16 @@ function App() {
           <Route path="/request/:id" element={<ProtectedRoute><PageShell><RequestDetailPage /></PageShell></ProtectedRoute>} />
           <Route path="/donor/:id" element={<ProtectedRoute><PageShell><DonorDetailPage /></PageShell></ProtectedRoute>} />
           <Route path="/notifications" element={<ProtectedRoute><PageShell><NotificationsPage /></PageShell></ProtectedRoute>} />
-          <Route path="/donation-history" element={<ProtectedRoute><PageShell><DonationHistoryPage /></PageShell></ProtectedRoute>} />
-          <Route path="/leaderboard" element={<ProtectedRoute><PageShell><LeaderboardPage /></PageShell></ProtectedRoute>} />
           <Route path="/profile" element={<ProtectedRoute><PageShell><ProfilePage /></PageShell></ProtectedRoute>} />
           <Route path="/settings" element={<ProtectedRoute><PageShell><SettingsPage /></PageShell></ProtectedRoute>} />
-          <Route path="/admin" element={<AdminRoute><PageShell><AdminPage /></PageShell></AdminRoute>} />
-          <Route path="/admin/users" element={<AdminRoute><PageShell><AdminUsersPage /></PageShell></AdminRoute>} />
-          <Route path="/admin/requests" element={<AdminRoute><PageShell><AdminRequestsPage /></PageShell></AdminRoute>} />
-          <Route path="/admin/reports" element={<AdminRoute><PageShell><AdminReportsPage /></PageShell></AdminRoute>} />
+          <Route path="/coordinator" element={<ProtectedRoute><PageShell><CoordinatorPage /></PageShell></ProtectedRoute>} />
+          <Route path="/privacy" element={<PageShell><LegalPage /></PageShell>} />
+          <Route path="/terms" element={<PageShell><LegalPage /></PageShell>} />
+          <Route path="/safety" element={<PageShell><LegalPage /></PageShell>} />
+          <Route path="/partner-apply" element={<ProtectedRoute><PageShell><PartnerApplicationPage /></PageShell></ProtectedRoute>} />
           <Route path="*" element={<PageShell><NotFoundPage /></PageShell>} />
         </Routes>
+        </Suspense>
       </BrowserRouter>
     </AuthContext.Provider>
   );

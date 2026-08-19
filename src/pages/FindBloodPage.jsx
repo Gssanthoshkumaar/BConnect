@@ -1,31 +1,15 @@
-import { useState, useMemo, useContext, useEffect } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useState, useMemo, useContext } from 'react'
+import { Link } from 'react-router-dom'
 import { AuthContext } from '../lib/auth.js'
-import { supabase, isSupabaseConfigured } from '../lib/supabaseClient'
-import Toast from '../components/Toast'
-import { Filter, SlidersHorizontal, ChevronDown, Check, Phone, ShieldCheck, X } from 'lucide-react'
+import { Filter, SlidersHorizontal, ChevronDown, ShieldCheck } from 'lucide-react'
 
 export default function FindBloodPage() {
-  const { donors, profile } = useContext(AuthContext)
-  const navigate = useNavigate()
+  const { donors } = useContext(AuthContext)
   const [selectedGroup, setSelectedGroup] = useState('All')
   const [maxDistance, setMaxDistance] = useState('20')
   const [availabilityFilter, setAvailabilityFilter] = useState('All')
   const [verifiedOnly, setVerifiedOnly] = useState(false)
   const [showMobileFilters, setShowMobileFilters] = useState(false)
-  const [notice, setNotice] = useState({ type: 'info', message: '' })
-
-  // Modal form states
-  const [requestModalDonor, setRequestModalDonor] = useState(null)
-  const [requestHospital, setRequestHospital] = useState('')
-  const [requestMessage, setRequestMessage] = useState('')
-  const [requestPhone, setRequestPhone] = useState('')
-
-  useEffect(() => {
-    if (profile?.phone_number) {
-      setRequestPhone(profile.phone_number)
-    }
-  }, [profile])
 
   const filteredDonors = useMemo(() => {
     return donors.filter((donor) => {
@@ -35,92 +19,18 @@ export default function FindBloodPage() {
       if (verifiedOnly && !donor.verified) return false
       return true
     })
-  }, [selectedGroup, maxDistance, availabilityFilter, verifiedOnly])
-
-  const handleRequestDonation = (donor) => {
-    if (!profile) {
-      setNotice({ type: 'warning', message: 'You must be logged in to request a donation.' })
-      setTimeout(() => navigate('/login'), 2000)
-      return
-    }
-    setRequestModalDonor(donor)
-  }
-
-  const handleRequestDonationSubmit = async (e) => {
-    e.preventDefault()
-    if (!requestModalDonor) return
-
-    const donor = requestModalDonor
-    setRequestModalDonor(null) // Close modal
-    
-    setNotice({ type: 'info', message: `Sending request to ${donor.name}...` })
-    
-    // 1. Insert record in donation_requests
-    if (isSupabaseConfigured) {
-      try {
-        const { error } = await supabase.from('donation_requests').insert({
-          requester_id: profile.id,
-          requester_name: profile.full_name || 'B Connect User',
-          donor_id: donor.id,
-          blood_group: donor.blood_group,
-          hospital_name: requestHospital || 'Emergency Location',
-          units: 1,
-          safe_message: requestMessage,
-          contact_number: requestPhone,
-          status: 'Pending'
-        })
-        if (error) throw error
-
-        // Also add row in notifications for the donor
-        await supabase.from('notifications').insert({
-          user_id: donor.id,
-          title: `🚨 Blood Request from ${profile.full_name || 'Requester'}`,
-          body: `Needs ${donor.blood_group} blood at ${requestHospital || 'Emergency Location'}. Safe Message: "${requestMessage || 'No extra notes'}"`,
-          severity: 'HIGH',
-          status: 'unread'
-        })
-      } catch (dbErr) {
-        console.warn('Failed to insert donation request to Supabase:', dbErr)
-      }
-    }
-    
-    // 2. Dispatch real SMS via local server Twilio endpoint
-    try {
-      const response = await fetch('/api/send-sms', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          to: donor.phone,
-          message: `B Connect Alert: You have received a blood donation request from ${profile.full_name || 'a user'} for type ${donor.blood_group}. Open B Connect to view.`
-        })
-      })
-      const result = await response.json()
-      if (result.success) {
-        setNotice({ type: 'success', message: `✓ Donation request successfully sent to ${donor.name}!` })
-      } else {
-        throw new Error(result.error || 'Failed to send SMS')
-      }
-    } catch (smsErr) {
-      console.warn('SMS dispatch failed:', smsErr)
-      setNotice({ type: 'success', message: `✓ Request sent to ${donor.name}'s dashboard. (SMS failed)` })
-    }
-
-    // Reset forms
-    setRequestHospital('')
-    setRequestMessage('')
-  }
+  }, [donors, selectedGroup, maxDistance, availabilityFilter, verifiedOnly])
 
   return (
     <div className="space-y-6">
-      <Toast message={notice.message} type={notice.type} onDismiss={() => setNotice({ type: 'info', message: '' })} />
       {/* Header Banner */}
       <section className="rounded-3xl border border-slate-200 bg-white p-6 sm:p-8 shadow-sm">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <p className="text-xs font-bold uppercase tracking-[0.3em] text-red-600">Donor Directory</p>
-            <h1 className="mt-2 text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">Find Nearby Blood Donors</h1>
+            <p className="text-xs font-bold uppercase tracking-[0.3em] text-red-600">Pilot donor directory</p>
+            <h1 className="mt-2 text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">Find potential blood matches</h1>
             <p className="mt-2 text-xs sm:text-sm text-slate-600 leading-relaxed">
-              Real-time matching powered by proximity, compatibility, and verified donor activity.
+              This directory supports a coordinator-led pilot. Submit one protected request for review; it does not directly contact a donor.
             </p>
           </div>
           <button
@@ -216,7 +126,7 @@ export default function FindBloodPage() {
         <div className="space-y-4">
           <div className="flex items-center justify-between text-xs font-medium text-slate-500 px-1">
             <span>Showing {filteredDonors.length} compatible donor{filteredDonors.length === 1 ? '' : 's'}</span>
-            <span>Sorted by Proximity & Rank</span>
+            <span>Filtered by availability</span>
           </div>
 
           {filteredDonors.length > 0 ? (
@@ -233,7 +143,7 @@ export default function FindBloodPage() {
                         {donor.verified && <ShieldCheck size={16} className="text-emerald-600 shrink-0" title="Verified Donor" />}
                       </div>
                       <p className="text-xs sm:text-sm font-semibold text-red-600">{donor.blood_group} • {donor.city}</p>
-                      <p className="mt-1 text-xs text-slate-500">{donor.donation_count} verified donations • {donor.distance_km} km away</p>
+                      <p className="mt-1 text-xs text-slate-500">Approx. {donor.distance_km} km away · donation suitability is reviewed by a partner</p>
                     </div>
                   </div>
 
@@ -241,16 +151,11 @@ export default function FindBloodPage() {
                     <span className={`inline-flex rounded-full px-3 py-1 text-[11px] font-bold ${donor.availability === 'Available' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
                       {donor.availability}
                     </span>
-                    <span className="text-xs font-medium text-slate-500">{donor.points} reward pts</span>
                   </div>
                 </div>
 
                 <div className="mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-slate-100">
-                  <div className="flex flex-wrap gap-1.5">
-                    {(donor.badges || []).map((badge) => (
-                      <span key={badge} className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">{badge}</span>
-                    ))}
-                  </div>
+                  <p className="text-xs leading-5 text-slate-500">Phone numbers, addresses, and medical details remain private until a coordinator approves a match.</p>
                   <div className="flex gap-2">
                     <Link
                       to={`/donor/${donor.id}`}
@@ -258,13 +163,12 @@ export default function FindBloodPage() {
                     >
                       View Profile
                     </Link>
-                    <button
-                      type="button"
-                      onClick={() => handleRequestDonation(donor)}
+                    <Link
+                      to="/request-blood"
                       className="flex-1 sm:flex-initial text-center rounded-2xl bg-red-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-red-700 transition"
                     >
-                      Request Donation
-                    </button>
+                      Request coordinator review
+                    </Link>
                   </div>
                 </div>
               </div>
@@ -290,79 +194,6 @@ export default function FindBloodPage() {
         </div>
       </section>
 
-      {/* Donation Request Modal */}
-      {requestModalDonor && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs animate-[fadeIn_200ms_ease-out]">
-          <div className="w-full max-w-lg rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl space-y-4 relative animate-[scaleUp_200ms_ease-out]">
-            <button
-              type="button"
-              onClick={() => setRequestModalDonor(null)}
-              className="absolute top-4 right-4 p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-50 rounded-full transition"
-            >
-              <X size={18} />
-            </button>
-
-            <div>
-              <p className="text-xs font-bold uppercase tracking-[0.25em] text-red-600">Send Donation Request</p>
-              <h3 className="mt-1 text-lg font-bold text-slate-900">Request compatibility from {requestModalDonor.name}</h3>
-              <p className="mt-1 text-xs text-slate-500">The donor will receive a B Connect notification and Twilio SMS alert.</p>
-            </div>
-
-            <form onSubmit={handleRequestDonationSubmit} className="space-y-4">
-              <label className="block space-y-1.5 text-xs sm:text-sm">
-                <span className="font-bold text-slate-700">Hospital / Destination Location</span>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Apollo Hospital, Chennai"
-                  value={requestHospital}
-                  onChange={(e) => setRequestHospital(e.target.value)}
-                  className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100"
-                />
-              </label>
-
-              <label className="block space-y-1.5 text-xs sm:text-sm">
-                <span className="font-bold text-slate-700">Your Contact Mobile Number</span>
-                <input
-                  type="tel"
-                  required
-                  placeholder="e.g. +919876543210"
-                  value={requestPhone}
-                  onChange={(e) => setRequestPhone(e.target.value)}
-                  className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100"
-                />
-              </label>
-
-              <label className="block space-y-1.5 text-xs sm:text-sm">
-                <span className="font-bold text-slate-700">Optional Safe Message</span>
-                <textarea
-                  placeholder="Type an optional message detailing the case severity, patient name, etc..."
-                  value={requestMessage}
-                  onChange={(e) => setRequestMessage(e.target.value)}
-                  rows="3"
-                  className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100"
-                />
-              </label>
-
-              <div className="flex gap-3 pt-2">
-                <button
-                  type="submit"
-                  className="flex-1 rounded-full bg-red-600 px-5 py-3 text-xs font-bold text-white shadow-sm hover:bg-red-700 transition"
-                >
-                  🚀 Send Donation Request
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setRequestModalDonor(null)}
-                  className="rounded-full border border-slate-200 bg-white px-5 py-3 text-xs font-bold text-slate-700 hover:bg-slate-50 transition"
-                >
-                  Cancel
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
     </div>
   )
 }

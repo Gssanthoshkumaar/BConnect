@@ -3,9 +3,10 @@ import { Link, useLocation } from 'react-router-dom'
 import { AuthContext } from '../lib/auth'
 import { Bell, Home, HeartPulse, MapPin, User, Smartphone, Monitor, Sparkles, PlusCircle } from 'lucide-react'
 import BrandLogo from './BrandLogo'
+import ConnectionStatus from './ConnectionStatus.jsx'
 
 export default function PageShell({ children }) {
-  const { user, profile, signOut, locationInfo, setLocationInfo, setLocationPreference, notifications } = useContext(AuthContext)
+  const { user, profile, signOut, locationInfo, setLocationInfo, setLocationPreference, notifications, language, setLanguage } = useContext(AuthContext)
   const unreadCount = notifications ? notifications.filter(n => n.status === 'unread').length : 0
   const [showTempBadge, setShowTempBadge] = useState(false)
   const prevCountRef = useRef(unreadCount)
@@ -47,6 +48,7 @@ export default function PageShell({ children }) {
 
   const mainContent = (
     <div className={`min-h-screen bg-slate-50 text-slate-900 ${isMobileFrame ? 'pb-24' : 'pb-20 md:pb-8'}`}>
+      <ConnectionStatus />
       <div className="max-w-[1500px] mx-auto px-3 sm:px-6 lg:px-8 py-3 sm:py-4">
         {/* Header */}
         <header className="flex flex-col gap-4 border-b border-slate-200/80 pb-4">
@@ -66,7 +68,7 @@ export default function PageShell({ children }) {
 
             {/* Quick Actions: Bell with centered count badge & Profile Avatar */}
             <div className="flex items-center gap-3 sm:gap-4 mt-1">
-              <Link to="/notifications" className="relative flex flex-col items-center">
+              <Link to="/notifications" aria-label={`Notifications${unreadCount ? `, ${unreadCount} unread` : ''}`} className="relative flex flex-col items-center">
                 <div className="p-2 text-slate-700 hover:text-red-655 hover:bg-slate-100 rounded-full transition">
                   <Bell size={24} className="stroke-[2.2]" />
                 </div>
@@ -129,6 +131,13 @@ export default function PageShell({ children }) {
               )}
             </div>
 
+            <label className="inline-flex items-center gap-2 self-start text-xs font-semibold text-slate-600">Language
+              <select value={language} onChange={(event) => setLanguage(event.target.value)} className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-red-200">
+                <option value="en">English</option>
+                <option value="ta">தமிழ்</option>
+              </select>
+            </label>
+
             {/* Navigation links for Desktop */}
             <nav className={`hidden ${isForceDesktop ? 'flex' : 'md:flex'} items-center gap-5 text-xs sm:text-sm font-bold text-slate-600`}>
               <Link to="/" className={location.pathname === '/' ? 'text-red-650 font-bold' : 'hover:text-red-650 transition'}>Home</Link>
@@ -136,6 +145,7 @@ export default function PageShell({ children }) {
               <Link to="/request-blood" className={location.pathname === '/request-blood' ? 'text-red-650 font-bold' : 'hover:text-red-650 transition'}>Request Blood</Link>
               <Link to="/donors" className={location.pathname === '/donors' ? 'text-red-650 font-bold' : 'hover:text-red-650 transition'}>Donors</Link>
               <Link to="/dashboard" className={location.pathname === '/dashboard' ? 'text-red-650 font-bold' : 'hover:text-red-650 transition'}>Dashboard</Link>
+              <Link to="/coordinator" className={location.pathname === '/coordinator' ? 'text-red-650 font-bold' : 'hover:text-red-650 transition'}>Coordinator</Link>
             </nav>
           </div>
         </header>
@@ -163,6 +173,7 @@ export default function PageShell({ children }) {
           {/* Main View Area */}
           <main className="space-y-6 min-w-0">{children}</main>
         </div>
+        <footer className="mt-8 flex flex-wrap gap-x-4 gap-y-2 border-t border-slate-200 pt-5 text-xs font-semibold text-slate-500"><Link to="/safety" className="hover:text-red-600">Emergency guidance</Link><Link to="/privacy" className="hover:text-red-600">Privacy</Link><Link to="/terms" className="hover:text-red-600">Pilot terms</Link><Link to="/partner-apply" className="hover:text-red-600">Partner application</Link></footer>
       </div>
 
       {/* Touch Mobile App Bottom Navigation Bar */}

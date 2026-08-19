@@ -1,14 +1,13 @@
 import { useContext, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AuthContext } from '../lib/auth.js'
-import { supabase, isSupabaseConfigured } from '../lib/supabaseClient'
 import Toast from '../components/Toast'
 import { Droplet, MapPin, Calendar, Clock, AlertTriangle, Check, ShieldCheck, HeartPulse } from 'lucide-react'
 
 export default function DonorsPage() {
-  const { requests, profile, setProfile, donors } = useContext(AuthContext)
+  const { requests, profile, donors } = useContext(AuthContext)
   const [notice, setNotice] = useState({ type: 'info', message: '' })
-  const handleAcceptRequest = async (request) => {
+  const handleAcceptRequest = async () => {
     if (!profile) {
       setNotice({ type: 'warning', message: 'You must be logged in to accept a request.' })
       return
@@ -17,82 +16,7 @@ export default function DonorsPage() {
     setNotice({ type: 'info', message: 'Processing your request acceptance...' })
 
     try {
-      const isMockRequest = String(request.id).startsWith('req_')
-
-      if (isSupabaseConfigured && !isMockRequest) {
-        // 1. Update status of blood_request
-        const { error: updateErr } = await supabase
-          .from('blood_requests')
-          .update({ status: 'ACCEPTED', donor_id: profile.id })
-          .eq('id', request.id)
-        if (updateErr) throw updateErr
-
-        // 2. Insert tracking record in donation_requests table
-        await supabase.from('donation_requests').insert({
-          requester_id: request.requester_id,
-          requester_name: request.requester_name,
-          donor_id: profile.id,
-          blood_group: request.blood_group,
-          hospital_name: request.hospital_name,
-          units: request.units || 1,
-          safe_message: `${profile.full_name} accepted your broadcast request!`,
-          contact_number: request.contact_number,
-          status: 'Accepted'
-        })
-
-        // 3. Award reward points (+100) and increase donation count (+1)
-        const newPoints = (profile.points || 0) + 100
-        const newDonations = (profile.donation_count || 0) + 1
-        await supabase
-          .from('profiles')
-          .update({ points: newPoints, donation_count: newDonations })
-          .eq('id', profile.id)
-        setProfile(prev => ({ ...prev, points: newPoints, donation_count: newDonations }))
-
-        // 4. Create donation history record for donor
-        await supabase.from('donation_history').insert({
-          donor_id: profile.id,
-          patient_name: request.patient_name || request.requester_name || 'Requester',
-          hospital_name: request.hospital_name || 'Hospital',
-          blood_group: request.blood_group,
-          units: request.units || 1,
-          status: 'Completed',
-          reward_points: 100
-        })
-
-        // 5. Send dashboard notification to requester
-        await supabase.from('notifications').insert({
-          user_id: request.requester_id,
-          title: '✅ Request Accepted by Donor',
-          body: `${profile.full_name || 'A donor'} has accepted your blood request for ${request.blood_group}! Contact them: ${profile.phone_number || 'N/A'}.`,
-          severity: 'HIGH',
-          status: 'unread'
-        })
-      }
-
-      // 6. Send real SMS notification to the requester
-      if (request.contact_number) {
-        try {
-          await fetch('/api/send-sms', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              to: request.contact_number,
-              message: `B Connect Alert: ${profile.full_name || 'A donor'} has accepted your blood request! Contact: ${profile.phone_number || 'N/A'}.`
-            })
-          })
-        } catch (smsErr) {
-          console.warn('Acceptance SMS notice failed:', smsErr)
-        }
-      }
-
-      if (isMockRequest) {
-        request.status = 'ACCEPTED'
-        request.donor_id = profile.id
-      }
-
-      setNotice({ type: 'success', message: 'Successfully accepted request! Thank you for donating. ❤️' })
-      setTimeout(() => window.location.reload(), 1500)
+      setNotice({ type: 'info', message: 'A verified coordinator must confirm an emergency match. Direct acceptance is disabled during the pilot.' })
     } catch (err) {
       console.error('Failed to accept request:', err)
       setNotice({ type: 'error', message: `Failed to accept: ${err.message}` })
@@ -189,9 +113,7 @@ export default function DonorsPage() {
                   {req.status === 'ACCEPTED' ? (
                     <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-emerald-700">
                       <Check size={16} /> Accepted by donor: {acceptingDonor?.name || 'A registered donor'}
-                      {isCreator && acceptingDonor && (
-                        <span className="text-slate-500"> (Phone: {acceptingDonor.phone || 'N/A'})</span>
-                      )}
+                      {isCreator && acceptingDonor && <span className="text-slate-500"> Coordinator confirmation required</span>}
                     </div>
                   ) : (
                     <div className="text-xs sm:text-sm text-slate-500">
