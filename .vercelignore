@@ -1,0 +1,12 @@
+# Not needed to build or serve the site on Vercel (keeps uploads small).
+brand/
+docs/
+supabase/
+scripts/
+src/test/
+**/*.test.js
+**/*.test.jsx
+coverage/
+CLAUDE.md
+AGENT.md
+PROJECT_REPORT.md

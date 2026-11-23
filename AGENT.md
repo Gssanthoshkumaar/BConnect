@@ -112,6 +112,9 @@ Rules for tests:
 5. Push without `--force`; never rewrite published history; keep other
    branches (e.g. `codex/bconnect-production-foundation`) untouched.
 6. After pushing, confirm the commit on GitHub and that CI is green.
+7. Deployments: Vercel builds every push to `main` (production) and other
+   branches (previews). Keep `vercel.json` passing `npm run verify:vercel`;
+   see `docs/DEPLOY-VERCEL.md`.
 
 ## 7. Known context for agents
 

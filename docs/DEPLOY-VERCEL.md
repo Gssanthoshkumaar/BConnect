@@ -1,0 +1,104 @@
+# Deploying B Connect on Vercel
+
+B Connect is a static single-page app (Vite + React) that talks directly to
+Supabase, so Vercel only has to build it and serve the files. Everything Vercel
+needs is already in the repository:
+
+| File | What it sets up |
+| --- | --- |
+| `vercel.json` | Framework (Vite), `npm ci`, `npm run build`, output `dist`; SPA routing (every page serves `index.html`, but missing `/assets/*` files return 404); caching (hashed assets 1 year, logos 7 days); security headers (CSP, HSTS, X-Frame-Options, Referrer-Policy, Permissions-Policy, COOP) |
+| `.vercelignore` | Leaves docs, SQL, scripts, tests and brand originals out of the deployment upload |
+| `package.json` → `engines.node` | Node 22.x or 24.x for the build |
+| `vite.config.js` | On Vercel, **stops the build** if the Supabase variables are missing or do not match the CSP; adds a `preconnect` to Supabase for a faster first load |
+
+## 1. Before you start
+
+- The Supabase database is ready (all six migrations are applied to project
+  `kkcwwbcmgvgmywsrvysj`). For a brand-new Supabase project, run
+  `supabase/supabase_all_in_one.sql` in its SQL Editor first.
+- You have the project's **URL** and **anon (publishable) key** from
+  Supabase → Project Settings → API. Never use the `service_role` key.
+
+## 2. Import the project
+
+1. Sign in at [vercel.com](https://vercel.com) with GitHub.
+2. **Add New → Project → Import** the `B-Connect` repository.
+   - The repository is private and owned by `santhoshk4255-dev`. If it does not
+     appear in the list, the owner must allow the Vercel GitHub App to access it
+     (GitHub → Settings → Applications → Vercel → Repository access), or deploy
+     from a local copy with the Vercel CLI (`npx vercel`, then `npx vercel --prod`).
+3. Vercel reads `vercel.json`, so the framework, install and build commands and
+   the output directory are filled in for you. Leave them as they are.
+
+## 3. Environment variables
+
+In **Settings → Environment Variables**, add both for **Production** and
+**Preview** (and Development if you use `vercel dev`):
+
+| Name | Value |
+| --- | --- |
+| `VITE_SUPABASE_URL` | `https://kkcwwbcmgvgmywsrvysj.supabase.co` |
+| `VITE_SUPABASE_ANON_KEY` | the anon / publishable key from Supabase |
+
+These are build-time values (Vite inlines them), so **redeploy after changing
+them**. If they are missing, the build fails with a message telling you what to
+add — the site is never published in a silent "preview mode".
+
+> Using a different Supabase project? Change both `connect-src` entries in
+> `vercel.json` (`https://<ref>.supabase.co` and `wss://<ref>.supabase.co`) to
+> the new project, or the build will stop with an explanation. `npm run
+> verify:vercel` checks this locally.
+
+## 4. Deploy
+
+Click **Deploy**. Every push to `main` then deploys to production, and every
+other branch or pull request gets its own preview URL.
+
+## 5. Connect Supabase Auth to the new address
+
+In Supabase → **Authentication → URL Configuration**:
+
+1. **Site URL:** your production address, e.g. `https://b-connect.vercel.app`
+   or your custom domain.
+2. **Redirect URLs:** add
+   - `https://<your-domain>/**`
+   - `https://*-<your-vercel-team>.vercel.app/**` (preview deployments)
+   - keep `http://localhost:5173/**` and `http://localhost:4173/**` for local work.
+
+Without this, confirmation and password-reset emails send people to localhost.
+Also recommended (Authentication → Providers → Email): turn on **Secure password
+change** and **leaked password protection**. For Google sign-in, add a Google
+OAuth client under Providers → Google; the login page detects it automatically.
+
+## 6. Custom domain (optional)
+
+Vercel → Project → **Settings → Domains** → add your domain and follow the DNS
+instructions. HTTPS is automatic. Then update the Supabase Site URL (step 5).
+
+## 7. Check the live site
+
+- Open `https://<your-domain>/dashboard` directly — it should load the app
+  (SPA routing), not a 404.
+- Sign up with a real inbox and open the confirmation email; log in and out.
+- Security headers: `curl -I https://<your-domain>` should list
+  `content-security-policy`, `strict-transport-security` and
+  `x-frame-options: DENY`.
+- Browser console on the production URL should be free of CSP errors.
+- Optional: run Lighthouse (expected: Performance 90+, Accessibility 100).
+
+## Notes
+
+- **Vercel Toolbar on previews:** the toolbar's script comes from
+  `vercel.live`, which the strict CSP blocks. Preview pages work normally; to
+  avoid console warnings, turn the toolbar off in Project → Settings → General.
+- **Analytics:** none are included. If you add Vercel Analytics or Speed
+  Insights, extend `script-src`/`connect-src` in `vercel.json` accordingly.
+- **Caching:** `index.html` is always revalidated (Vercel default), so visitors
+  get new releases immediately; hashed files under `/assets` are cached for a
+  year and never change.
+- **New deployments and open tabs:** each deployment replaces the hashed page
+  files. If someone has the site open during a deploy and then opens another
+  page, the app reloads itself once onto the new version
+  (`src/lib/staleBuild.js`) instead of showing a blank screen.
+- **Rollback:** Vercel → Deployments → pick an earlier deployment → *Promote to
+  Production*.

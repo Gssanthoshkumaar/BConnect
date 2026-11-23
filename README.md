@@ -23,7 +23,7 @@
 | Fonts | Self-hosted Inter (UI) and Source Serif 4 (sign-in headlines) via Fontsource |
 | Back end | Supabase: Postgres 17 with row-level security, Auth, PostgREST, Realtime |
 | Tests | Vitest + Testing Library + jsdom, axe-core, PGlite (in-memory Postgres) |
-| Hosting | Vercel-ready (`vercel.json`: SPA rewrites, CSP and security headers) |
+| Hosting | Vercel (`vercel.json`: build settings, SPA routing, caching, CSP and security headers) |
 | CI | GitHub Actions (`.github/workflows/ci.yml`) |
 
 ## Getting started
@@ -54,6 +54,7 @@ Never put a **service-role** key in the front end or in `.env` files that ship t
 | `npm run lint` | ESLint (React hooks and refresh rules) |
 | `npm run test:run` | Vitest unit, component and axe accessibility tests |
 | `npm run verify:migrations` | Structural safety checks on every migration |
+| `npm run verify:vercel` | Checks `vercel.json` (build, routing, caching, security headers, CSP ↔ Supabase URL) |
 | `npm run test:db` | Applies all migrations to an in-memory Postgres and tests RLS, grants, triggers and RPCs as real users |
 | `npm run test:all-in-one` | Proves `supabase/supabase_all_in_one.sql` builds the same database, then runs the DB tests against it |
 | `npm run check` | All of the above plus the build — the pre-merge quality gate (also run by CI) |
@@ -75,10 +76,13 @@ Do not run the old helpers in `supabase/legacy-sql/`.
 
 ## Deployment (Vercel)
 
-1. Import the repository in Vercel (framework: Vite; build `npm run build`; output `dist`).
-2. Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` as environment variables.
-3. In Supabase → Authentication → URL Configuration, set the Site URL to the production address and add `<production>/**` to the redirect URLs.
-4. If you use a different Supabase project, update both `connect-src` entries in `vercel.json` (the CSP is pinned to one project).
+The repository is ready for Vercel: `vercel.json` sets the framework, build, output, SPA routing, caching and security headers, so importing it needs no manual settings. Full guide: **[docs/DEPLOY-VERCEL.md](docs/DEPLOY-VERCEL.md)**.
+
+1. Vercel → **Add New → Project → Import** this repository (settings are read from `vercel.json`).
+2. Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` for **Production and Preview**, then deploy.
+3. In Supabase → Authentication → URL Configuration, set the Site URL to the Vercel/custom domain and add `https://<domain>/**` (plus your preview URLs) to the redirect list.
+
+The Vercel build stops with a clear message if the variables are missing or point to a Supabase project the Content-Security-Policy does not allow (`npm run verify:vercel` runs the same check locally).
 
 ## Project documentation
 
@@ -86,6 +90,7 @@ Do not run the old helpers in `supabase/legacy-sql/`.
 | --- | --- |
 | [PROJECT_REPORT.md](PROJECT_REPORT.md) | Full technical report: architecture, schema, security, testing, deployment, limitations |
 | [CLAUDE.md](CLAUDE.md) / [AGENT.md](AGENT.md) | Guidelines for AI coding assistants and contributors |
+| [docs/DEPLOY-VERCEL.md](docs/DEPLOY-VERCEL.md) | Step-by-step Vercel deployment and post-deploy checks |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Database deployment, Auth settings, pilot gate, incident handling |
 | [docs/AUDIT-SECOND-PASS-REPORT.md](docs/AUDIT-SECOND-PASS-REPORT.md) | Latest security, quality and performance audit |
 

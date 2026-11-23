@@ -90,8 +90,10 @@ coordinators, eligibility reviews, match approvals, notifications.
 ├─ public/            optimised logos (WebP/PNG), favicon, robots.txt
 ├─ brand/             original artwork and intro video (not shipped)
 ├─ docs/              operations, audits, design notes
+├─ config/            deployCheck.mjs (Vercel build guard, shared with checks)
 ├─ .github/workflows/ci.yml
-├─ vercel.json        SPA rewrites, CSP and security headers
+├─ vercel.json        Vercel build settings, SPA routing, caching, security headers
+├─ .vercelignore      files left out of Vercel uploads
 └─ CLAUDE.md, AGENT.md, PROJECT_REPORT.md, README.md
 ```
 
@@ -250,8 +252,9 @@ provider (optional), and the CSP host in `vercel.json`.
 | Suite | Command | Result (2026-11-24) |
 | --- | --- | --- |
 | Lint | `npm run lint` | Clean |
-| Unit, component, accessibility | `npm run test:run` | 78 / 78 passing (11 files, axe on 9 pages) |
+| Unit, component, accessibility | `npm run test:run` | 81 / 81 passing (12 files, axe on 9 pages) |
 | Migration structure | `npm run verify:migrations` | 6 / 6 verified |
+| Vercel configuration | `npm run verify:vercel` | 22 / 22 checks; `vercel.json` valid against Vercel's schema |
 | Database behaviour (migrations) | `npm run test:db` | 74 / 74 checks passing |
 | Single-file schema parity | `npm run test:all-in-one` | Identical in 10 catalog areas; re-runnable; 64 / 64 DB checks on it |
 | Build | `npm run build` | Passing |
@@ -271,17 +274,20 @@ suites and the build on every pull request and every push to `main`.
 2. **Auth** — set Site URL and redirect URLs to the production domain; enable
    "Secure password change" and leaked-password protection; optionally add a
    Google OAuth client.
-3. **Front end (Vercel)** — framework Vite, build `npm run build`, output
-   `dist`, set the two environment variables. `vercel.json` provides SPA
-   rewrites, caching and security headers (update the CSP host if the Supabase
-   project changes).
+3. **Front end (Vercel)** — import the repository; `vercel.json` already sets
+   the framework (Vite), `npm ci`, `npm run build`, output `dist`, SPA routing
+   (missing `/assets/*` return 404), caching and security headers. Add the two
+   environment variables for Production and Preview. On Vercel the build fails
+   with a clear message if they are missing or do not match the CSP host, and
+   `index.html` gets a `preconnect` to Supabase. Node 22.x/24.x
+   (`engines`). Full guide: `docs/DEPLOY-VERCEL.md`.
 4. **Pilot gate** — provision one verified partner and its coordinators
    server-side before inviting real users (see `docs/OPERATIONS.md`).
 
 ## 13. Known limitations and future improvements
 
 Limitations:
-- Not deployed yet; Auth URLs point to localhost.
+- Not deployed yet (Vercel-ready); Auth URLs point to localhost until a domain exists.
 - No verified partner provisioned, so the request flow is intentionally inactive.
 - Google sign-in disabled until an OAuth client is configured.
 - Email-confirmation round trip has not been tested with a real inbox.

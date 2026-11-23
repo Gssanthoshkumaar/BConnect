@@ -22,6 +22,7 @@ jobs:
       - run: npm run lint
       - run: npm run test:run
       - run: npm run verify:migrations
+      - run: npm run verify:vercel
       - run: npm run test:db
       - run: npm run test:all-in-one
       - run: npm run build

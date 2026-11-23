@@ -23,6 +23,7 @@ npm run test:run          # Vitest: unit, component (jsdom), axe accessibility
 npm run test:db           # migrations on in-memory Postgres (PGlite) + RLS/RPC tests
 npm run test:all-in-one   # supabase_all_in_one.sql == migrations, + DB tests on it
 npm run verify:migrations # structural rules for every migration file
+npm run verify:vercel     # vercel.json: build, routing, caching, headers, CSP host
 npm run build && npm run preview   # production build on http://localhost:4173
 ```
 
@@ -44,13 +45,16 @@ There is no TypeScript; ESLint is the static check.
   - `pilotApi.js` (RPCs and coordinator updates), `pilotWorkflow.js` (status labels),
   - `utils.js` (blood compatibility, IST formatting, `locateCity`, `friendlyError`,
     `safeStorage`, `PROFILE_COLUMNS`), `validation.js`, `locationData.js`,
-  - `authProviders.js` (asks Supabase if Google sign-in is on), `routeTitles.js`.
+  - `authProviders.js` (asks Supabase if Google sign-in is on), `routeTitles.js`,
+    `staleBuild.js` (reload once onto a new deployment if a page chunk is gone).
 - `src/data/` static content (partner hospitals list, Tamil/English quotes).
 - `supabase/migrations/` the only schema source of truth (6 files, applied live).
   `supabase/supabase_all_in_one.sql` is the same final schema in one file.
   `supabase/legacy-sql/` is superseded — never run or extend it.
 - `scripts/` DB test harness, migration verifier, all-in-one equivalence test,
   live smoke test (rolled back).
+- `config/deployCheck.mjs` deployment checks shared by `vite.config.js` (on
+  Vercel) and `scripts/verify-vercel.mjs`.
 - `brand/` original logo art and video (not shipped). `public/` holds only the
   optimised logos, favicon and robots.txt.
 
@@ -77,7 +81,9 @@ Routes: `/`, `/login`, `/register`, `/forgot-password`, `/reset-password`,
   limit with advisory lock, idempotency key, consent in the same transaction).
 - Workflow timestamps come from the database clock (`blood_requests_stamp_times`).
 - Redirects after login must stay same-origin (`safeRedirect`).
-- `vercel.json` CSP pins `connect-src` to the project's Supabase host.
+- `vercel.json` CSP pins `connect-src` to the project's Supabase host; the
+  Vercel build (`config/deployCheck.mjs`) fails if env vars are missing or differ.
+  Deployment guide: `docs/DEPLOY-VERCEL.md`.
 
 ## Database change workflow
 
