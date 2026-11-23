@@ -1,0 +1,178 @@
+-- B Connect signed-in smoke test for a live Supabase project.
+-- Paste into the dashboard SQL editor and run. Everything happens inside one
+-- transaction that ends in ROLLBACK, so no users, profiles, requests or
+-- notifications are left behind. Each check writes PASS/FAIL into a
+-- transaction-local setting; the final SELECT lists them.
+
+begin;
+
+-- Fixtures (as the database owner): three throwaway identities, one verified
+-- partner and a coordinator membership.
+insert into auth.users (id, email, aud, role, instance_id) values
+  ('e2e00000-0000-4000-8000-000000000001', 'e2e-donor@bconnect.test', 'authenticated', 'authenticated', '00000000-0000-0000-0000-000000000000'),
+  ('e2e00000-0000-4000-8000-000000000002', 'e2e-requester@bconnect.test', 'authenticated', 'authenticated', '00000000-0000-0000-0000-000000000000'),
+  ('e2e00000-0000-4000-8000-000000000003', 'e2e-coordinator@bconnect.test', 'authenticated', 'authenticated', '00000000-0000-0000-0000-000000000000');
+insert into public.pilot_organizations (id, legal_name, display_name, city, verification_status)
+values ('e2e00000-0000-4000-8000-0000000000a1', 'E2E Test Hospital Trust', 'E2E Test Hospital', 'Chennai', 'VERIFIED');
+insert into public.coordinator_memberships (organization_id, user_id, role)
+values ('e2e00000-0000-4000-8000-0000000000a1', 'e2e00000-0000-4000-8000-000000000003', 'COORDINATOR');
+
+create or replace function pg_temp.e2e_as(uid text) returns void language plpgsql as $f$
+begin
+  perform set_config('request.jwt.claims', json_build_object('sub', uid, 'role', 'authenticated')::text, true);
+  perform set_config('request.jwt.claim.sub', uid, true);
+  perform set_config('request.jwt.claim.role', 'authenticated', true);
+  execute 'set local role authenticated';
+end $f$;
+
+create or replace function pg_temp.e2e_check(name text, ok boolean, detail text default '') returns void language plpgsql as $f$
+begin
+  perform set_config('e2e.t_' || name, case when ok then 'PASS' else 'FAIL ' || coalesce(detail, '') end, true);
+end $f$;
+
+grant execute on function pg_temp.e2e_as(text), pg_temp.e2e_check(text, boolean, text) to authenticated;
+
+do $$
+declare
+  donor constant uuid := 'e2e00000-0000-4000-8000-000000000001';
+  requester constant uuid := 'e2e00000-0000-4000-8000-000000000002';
+  org constant uuid := 'e2e00000-0000-4000-8000-0000000000a1';
+  key constant uuid := 'e2e00000-0000-4000-8000-0000000000b1';
+  req public.blood_requests;
+  req2 public.blood_requests;
+  n integer;
+  v text;
+begin
+  -- Donor registers: profile with a spoofed email, opted in as available.
+  perform pg_temp.e2e_as(donor::text);
+  insert into public.profiles (id, email, full_name, blood_group, city, availability)
+  values (donor, 'spoof@evil.test', 'E2E Donor', 'O-', 'Chennai', 'Available');
+  select email into v from public.profiles where id = donor;
+  perform pg_temp.e2e_check('01_profile_email_bound', v = 'e2e-donor@bconnect.test', v);
+  begin
+    update public.profiles set blood_group = 'O++' where id = donor;
+    perform pg_temp.e2e_check('02_invalid_blood_group_rejected', false, 'O++ accepted');
+  exception when check_violation then
+    perform pg_temp.e2e_check('02_invalid_blood_group_rejected', true);
+  end;
+
+  -- Requester registers and browses the directory.
+  perform pg_temp.e2e_as(requester::text);
+  insert into public.profiles (id, email, full_name, blood_group, city, availability)
+  values (requester, 'e2e-requester@bconnect.test', 'E2E Requester', 'A+', 'Chennai', 'Unavailable');
+  select count(*) into n from public.donor_directory where user_id = donor and blood_group = 'O-' and availability = 'Available';
+  perform pg_temp.e2e_check('03_directory_lists_opted_in_donor', n = 1, n::text);
+  begin
+    perform last_donation_date from public.donor_directory limit 1;
+    perform pg_temp.e2e_check('05_directory_hides_donation_date', false, 'column readable');
+  exception when insufficient_privilege then
+    perform pg_temp.e2e_check('05_directory_hides_donation_date', true);
+  end;
+  select count(*) into n from public.profiles where id = donor;
+  perform pg_temp.e2e_check('06_cannot_read_other_profile', n = 0, n::text);
+
+  -- Requester creates an emergency request through the atomic RPC.
+  select * into req from public.create_pilot_request(org, 'AK', 'O-', 2, 'E2E General Hospital', 'Chennai', now() + interval '1 day', 'HIGH', 'e2e note', 'e2e', key);
+  perform pg_temp.e2e_check('07_request_created_as_draft', req.status = 'DRAFT' and req.required_by is not null and req.consent_id is not null, coalesce(req.status, 'null'));
+  select * into req2 from public.create_pilot_request(org, 'AK', 'O-', 2, 'E2E General Hospital', 'Chennai', now() + interval '1 day', 'HIGH', 'e2e note', 'e2e', key);
+  perform pg_temp.e2e_check('08_retry_is_idempotent', req2.id = req.id);
+  begin
+    insert into public.blood_requests (requester_id, blood_group, hospital_name, city, status) values (requester, 'O-', 'Direct Hospital', 'Chennai', 'DRAFT');
+    perform pg_temp.e2e_check('09_direct_insert_blocked', false, 'insert allowed');
+  exception when insufficient_privilege then
+    perform pg_temp.e2e_check('09_direct_insert_blocked', true);
+  end;
+  select count(*) into n from public.blood_requests;
+  perform pg_temp.e2e_check('10_requester_sees_own_request', n = 1, n::text);
+
+  -- The donor cannot see someone else's request.
+  perform pg_temp.e2e_as(donor::text);
+  select count(*) into n from public.blood_requests;
+  perform pg_temp.e2e_check('11_donor_cannot_see_request', n = 0, n::text);
+  -- The requester opted out of the directory, so other members cannot see them.
+  select count(*) into n from public.donor_directory where user_id = requester;
+  perform pg_temp.e2e_check('04_directory_hides_unavailable', n = 0, n::text);
+
+  -- Coordinator reviews it; matching stays blocked without protected approvals.
+  perform pg_temp.e2e_as('e2e00000-0000-4000-8000-000000000003');
+  select count(*) into n from public.blood_requests where id = req.id;
+  perform pg_temp.e2e_check('12_coordinator_sees_queue', n = 1, n::text);
+  -- The client sends a forged review time; the database clock must win.
+  update public.blood_requests set status = 'REVIEWED', reviewed_at = '2000-01-01' where id = req.id;
+  select status into v from public.blood_requests where id = req.id;
+  perform pg_temp.e2e_check('13_coordinator_reviews', v = 'REVIEWED', v);
+  select count(*) into n from public.blood_requests where id = req.id and reviewed_at > '2001-01-01';
+  perform pg_temp.e2e_check('20_review_time_from_db_clock', n = 1, n::text);
+  perform pg_temp.e2e_check('14_match_not_ready', public.coordinator_match_ready(req.id) = false);
+  begin
+    update public.blood_requests set status = 'MATCHED', assigned_donor_id = donor where id = req.id;
+    perform pg_temp.e2e_check('15_match_needs_approval', false, 'matched without approval');
+  exception when others then
+    perform pg_temp.e2e_check('15_match_needs_approval', sqlerrm like '%approved match%', sqlerrm);
+  end;
+
+  -- A server workflow notifies the requester; they read and acknowledge it.
+  execute 'reset role';
+  insert into public.notifications (user_id, title, body, request_id) values (requester, 'Request reviewed', 'E2E test', req.id);
+  perform pg_temp.e2e_as(requester::text);
+  select count(*) into n from public.notifications where status = 'unread';
+  perform pg_temp.e2e_check('16_requester_sees_notification', n = 1, n::text);
+  update public.notifications set status = 'read' where user_id = requester;
+  select count(*) into n from public.notifications where status = 'read';
+  perform pg_temp.e2e_check('17_mark_notification_read', n = 1, n::text);
+  begin
+    insert into public.notifications (user_id, title, body) values (donor, 'Forged', 'x');
+    perform pg_temp.e2e_check('18_cannot_forge_notification', false, 'insert allowed');
+  exception when insufficient_privilege then
+    perform pg_temp.e2e_check('18_cannot_forge_notification', true);
+  end;
+  perform pg_temp.e2e_as(donor::text);
+  select count(*) into n from public.notifications;
+  perform pg_temp.e2e_check('19_donor_cannot_see_others_notifications', n = 0, n::text);
+
+  -- A partner-reviewed donor who edits their own blood group loses the badge.
+  execute 'reset role';
+  update public.profiles set verified = true where id = donor;
+  perform pg_temp.e2e_as(donor::text);
+  update public.profiles set blood_group = 'A-' where id = donor;
+  execute 'reset role';
+  select count(*) into n from public.donor_directory where user_id = donor and verified = false;
+  perform pg_temp.e2e_check('21_self_edit_clears_verification', n = 1, n::text);
+
+  -- Partner applicants cannot fill in review fields.
+  perform pg_temp.e2e_as(requester::text);
+  begin
+    insert into public.organization_applications (applicant_id, legal_name, public_name, city, registration_reference, attestation, reviewed_by)
+    values (requester, 'E2E Trust', 'E2E', 'Chennai', 'REG-E2E', 'I attest', 'e2e00000-0000-4000-8000-000000000003');
+    perform pg_temp.e2e_check('22_applicant_cannot_set_review_fields', false, 'insert allowed');
+  exception when insufficient_privilege then
+    perform pg_temp.e2e_check('22_applicant_cannot_set_review_fields', true);
+  end;
+
+  -- An expired contact release is no longer readable.
+  execute 'reset role';
+  insert into public.contact_releases (blood_request_id, requester_id, donor_id, requester_phone, donor_phone, release_reason, approved_by, expires_at)
+  values (req.id, requester, donor, '+910000000001', '+910000000002', 'e2e', 'e2e00000-0000-4000-8000-000000000003', now() - interval '1 minute');
+  perform pg_temp.e2e_as(requester::text);
+  select count(*) into n from public.contact_releases;
+  perform pg_temp.e2e_check('23_expired_contact_release_hidden', n = 0, n::text);
+
+  execute 'reset role';
+  select column_default into v from information_schema.columns where table_schema = 'public' and table_name = 'profiles' and column_name = 'availability';
+  perform pg_temp.e2e_check('24_new_profiles_default_unlisted', v like '%Unavailable%', v);
+end;
+$$;
+
+select name, current_setting('e2e.t_' || name, true) as result
+from unnest(array[
+  '01_profile_email_bound', '02_invalid_blood_group_rejected', '03_directory_lists_opted_in_donor',
+  '04_directory_hides_unavailable', '05_directory_hides_donation_date', '06_cannot_read_other_profile',
+  '07_request_created_as_draft', '08_retry_is_idempotent', '09_direct_insert_blocked',
+  '10_requester_sees_own_request', '11_donor_cannot_see_request', '12_coordinator_sees_queue',
+  '13_coordinator_reviews', '14_match_not_ready', '15_match_needs_approval',
+  '16_requester_sees_notification', '17_mark_notification_read', '18_cannot_forge_notification',
+  '19_donor_cannot_see_others_notifications', '20_review_time_from_db_clock', '21_self_edit_clears_verification',
+  '22_applicant_cannot_set_review_fields', '23_expired_contact_release_hidden', '24_new_profiles_default_unlisted'
+]) as name;
+
+rollback;

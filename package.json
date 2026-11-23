@@ -2,6 +2,7 @@
   "name": "bloodconnect",
   "private": true,
   "version": "0.1.0",
+  "author": "mukikabi2003b (flashbytes.dev)",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -11,9 +12,13 @@
     "test": "vitest",
     "test:run": "vitest run --pool=forks --maxWorkers=1 --no-file-parallelism",
     "verify:migrations": "node scripts/verify-migrations.mjs",
-    "check": "npm run lint && npm run test:run && npm run verify:migrations && npm run build"
+    "check": "npm run lint && npm run test:run && npm run verify:migrations && npm run test:db && npm run test:all-in-one && npm run build",
+    "test:db": "node scripts/test-db.mjs",
+    "test:all-in-one": "node scripts/test-all-in-one.mjs && node scripts/test-db.mjs --all-in-one"
   },
   "dependencies": {
+    "@fontsource-variable/inter": "^5.2.5",
+    "@fontsource-variable/source-serif-4": "^5.3.1",
     "@supabase/supabase-js": "^2.38.0",
     "lucide-react": "^1.7.0",
     "react": "^19.2.4",
@@ -21,18 +26,26 @@
     "react-router-dom": "^7.18.2"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.5.17",
     "@eslint/js": "^9.39.4",
+    "@testing-library/react": "^16.3.0",
+    "@testing-library/user-event": "^14.6.1",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^4.3.4",
     "autoprefixer": "^10.4.19",
+    "axe-core": "^4.10.3",
     "eslint": "^9.39.4",
     "eslint-plugin-react-hooks": "^7.0.1",
     "eslint-plugin-react-refresh": "^0.5.4",
     "globals": "^17.11.0",
+    "jsdom": "^26.1.0",
     "postcss": "^8.4.39",
     "tailwindcss": "^3.4.4",
     "vite": "^6.0.0",
     "vitest": "^4.1.10"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }

@@ -1,200 +1,228 @@
-import { useState, useMemo, useContext } from 'react'
-import { Link } from 'react-router-dom'
+import { useContext, useMemo, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { AuthContext } from '../lib/auth.js'
-import { Filter, SlidersHorizontal, ChevronDown, ShieldCheck } from 'lucide-react'
+import { BLOOD_GROUPS, compatibleDonorGroups, isValidBloodGroup } from '../lib/utils'
+import { MapPin, RefreshCw, ShieldCheck } from 'lucide-react'
+
+// One page for the donor directory: a single row of patient blood groups.
+// Each button shows how many listed donors could give to that patient, and
+// choosing one lists exactly those compatible donors.
+const PAGE_SIZE = 60
 
 export default function FindBloodPage() {
-  const { donors } = useContext(AuthContext)
-  const [selectedGroup, setSelectedGroup] = useState('All')
-  const [maxDistance, setMaxDistance] = useState('20')
-  const [availabilityFilter, setAvailabilityFilter] = useState('All')
-  const [verifiedOnly, setVerifiedOnly] = useState(false)
-  const [showMobileFilters, setShowMobileFilters] = useState(false)
+  const { donors, dataStatus, refreshData, locationInfo } = useContext(AuthContext)
+  const [searchParams, setSearchParams] = useSearchParams()
 
-  const filteredDonors = useMemo(() => {
+  const groupParam = searchParams.get('group')
+  const patientGroup = isValidBloodGroup(groupParam) ? groupParam : ''
+  const cityFilter = searchParams.get('city') || ''
+  const verifiedOnly = searchParams.get('verified') === '1'
+
+  const setParams = (changes) => {
+    const next = new URLSearchParams(searchParams)
+    for (const [key, value] of Object.entries(changes)) {
+      if (value) next.set(key, value)
+      else next.delete(key)
+    }
+    setSearchParams(next, { replace: true })
+  }
+  const resetFilters = () => setSearchParams({}, { replace: true })
+
+  const status = dataStatus.donors
+  const compatibleGroups = useMemo(() => (patientGroup ? compatibleDonorGroups(patientGroup) : null), [patientGroup])
+
+  // Donors matching the place filters, before any blood-group filter.
+  const inScope = useMemo(() => {
+    const city = cityFilter.trim().toLowerCase()
     return donors.filter((donor) => {
-      if (selectedGroup !== 'All' && donor.blood_group !== selectedGroup) return false
-      if (Number(donor.distance_km) > Number(maxDistance)) return false
-      if (availabilityFilter !== 'All' && donor.availability !== availabilityFilter) return false
+      if (city && !donor.city.toLowerCase().includes(city)) return false
       if (verifiedOnly && !donor.verified) return false
       return true
     })
-  }, [donors, selectedGroup, maxDistance, availabilityFilter, verifiedOnly])
+  }, [donors, cityFilter, verifiedOnly])
+
+  // How many listed donors could give to a patient of each blood group.
+  const canHelpCount = useMemo(() => Object.fromEntries(BLOOD_GROUPS.map((group) => {
+    const allowed = compatibleDonorGroups(group)
+    return [group, inScope.filter((d) => allowed.includes(d.blood_group)).length]
+  })), [inScope])
+
+  const results = useMemo(() => {
+    const myCity = !cityFilter && locationInfo?.city ? locationInfo.city.toLowerCase() : ''
+    return inScope
+      .filter((donor) => !compatibleGroups || compatibleGroups.includes(donor.blood_group))
+      .sort((a, b) => {
+        // Exact group first (preserves universal-donor stock), then local, then reviewed.
+        if (patientGroup) {
+          const exact = Number(b.blood_group === patientGroup) - Number(a.blood_group === patientGroup)
+          if (exact) return exact
+        }
+        if (myCity) {
+          const local = Number(b.city.toLowerCase() === myCity) - Number(a.city.toLowerCase() === myCity)
+          if (local) return local
+        }
+        return Number(b.verified) - Number(a.verified)
+      })
+  }, [inScope, compatibleGroups, patientGroup, cityFilter, locationInfo])
+
+  const hasFilters = Boolean(patientGroup || cityFilter || verifiedOnly)
+
+  // Render the list in pages so a large directory stays fast on low-end
+  // phones. Changing any filter starts again from the first page.
+  const filterKey = `${patientGroup}|${cityFilter}|${verifiedOnly}`
+  const [shown, setShown] = useState({ key: filterKey, count: PAGE_SIZE })
+  const visibleCount = shown.key === filterKey ? shown.count : PAGE_SIZE
+  const visible = results.slice(0, visibleCount)
 
   return (
     <div className="space-y-6">
-      {/* Header Banner */}
-      <section className="rounded-3xl border border-slate-200 bg-white p-6 sm:p-8 shadow-sm">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-[0.3em] text-red-600">Pilot donor directory</p>
-            <h1 className="mt-2 text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">Find potential blood matches</h1>
-            <p className="mt-2 text-xs sm:text-sm text-slate-600 leading-relaxed">
-              This directory supports a coordinator-led pilot. Submit one protected request for review; it does not directly contact a donor.
-            </p>
+      <section>
+        <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">Find blood</h1>
+        <p className="mt-1 max-w-2xl text-sm text-slate-600">
+          Choose the patient&apos;s blood group to see compatible donors. Donors are listed only if they chose to be, and their contact details stay private until a hospital approves a match.
+        </p>
+      </section>
+
+      <section aria-label="Search" className="rounded-2xl border border-slate-200 bg-white p-4 shadow-card sm:p-6">
+        <fieldset>
+          <legend className="text-sm font-semibold text-slate-900">Patient&apos;s blood group</legend>
+          <div className="mt-2 grid grid-cols-5 gap-2 sm:grid-cols-9" role="radiogroup" aria-label="Patient's blood group">
+            {['', ...BLOOD_GROUPS].map((group) => {
+              const selected = patientGroup === group
+              const count = group ? canHelpCount[group] : inScope.length
+              return (
+                <button
+                  key={group || 'any'}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  onClick={() => setParams({ group, donor: '' })}
+                  className={`flex min-h-[3.5rem] flex-col items-center justify-center rounded-lg border px-1 py-1.5 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400 focus-visible:ring-offset-2 ${selected
+                    ? 'border-red-600 bg-red-600 text-white'
+                    : 'border-slate-300 bg-white text-slate-800 hover:border-red-400'}`}
+                >
+                  <span className="text-sm font-bold sm:text-base">{group || 'Any'}</span>
+                  {!status.loading && !status.error ? (
+                    <span className={`text-[11px] leading-tight ${selected ? 'text-white' : 'text-slate-600'}`}>
+                      {count}
+                      <span className="sr-only sm:not-sr-only">{group ? ' can help' : ` donor${count === 1 ? '' : 's'}`}</span>
+                    </span>
+                  ) : null}
+                </button>
+              )
+            })}
           </div>
-          <button
-            type="button"
-            onClick={() => setShowMobileFilters((prev) => !prev)}
-            className="flex items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-bold text-slate-700 sm:hidden hover:bg-slate-100"
-          >
-            <SlidersHorizontal size={16} className="text-red-600" />
-            <span>{showMobileFilters ? 'Hide Filters' : 'Filter Options'}</span>
-            <ChevronDown size={14} className={`transition ${showMobileFilters ? 'rotate-180' : ''}`} />
+          <p className="mt-2 min-h-[1.25rem] text-xs text-slate-600" aria-live="polite">
+            {compatibleGroups ? <>{/^[AO]/.test(patientGroup) ? 'An' : 'A'} {patientGroup} patient can receive from <strong className="text-slate-800">{compatibleGroups.join(', ')}</strong></> : null}
+          </p>
+        </fieldset>
+
+        <div className="mt-2 flex flex-col gap-3 sm:flex-row sm:items-center">
+          <label className="relative flex-1">
+            <span className="sr-only">City</span>
+            <MapPin size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" aria-hidden="true" />
+            <input
+              type="text"
+              value={cityFilter}
+              maxLength={80}
+              onChange={(e) => setParams({ city: e.target.value })}
+              placeholder="Any city"
+              className="h-11 w-full rounded-lg border border-slate-300 bg-white pl-10 pr-3 text-sm text-slate-900 outline-none placeholder:text-slate-500 focus:border-red-500 focus:ring-2 focus:ring-red-100"
+            />
+          </label>
+          <label className="flex h-11 cursor-pointer items-center gap-2.5 rounded-lg border border-slate-300 px-3 text-sm font-medium text-slate-800">
+            <input
+              type="checkbox"
+              checked={verifiedOnly}
+              onChange={(e) => setParams({ verified: e.target.checked ? '1' : '' })}
+              className="h-4 w-4 rounded border-slate-300 text-red-600 focus:ring-red-500"
+            />
+            Partner-reviewed only
+          </label>
+        </div>
+        {(locationInfo?.city && cityFilter.toLowerCase() !== locationInfo.city.toLowerCase()) || hasFilters ? (
+          <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+            {locationInfo?.city && cityFilter.toLowerCase() !== locationInfo.city.toLowerCase() ? (
+              <button type="button" onClick={() => setParams({ city: locationInfo.city })} className="font-medium text-red-700 hover:underline">Use my city ({locationInfo.city})</button>
+            ) : null}
+            {hasFilters ? <button type="button" onClick={resetFilters} className="font-medium text-slate-700 hover:underline">Clear all filters</button> : null}
+          </div>
+        ) : null}
+      </section>
+
+      {status.error ? (
+        <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-6 text-sm text-red-800">
+          <p className="font-semibold">{status.error}</p>
+          <p className="mt-1">This does not mean there are no donors. Check your connection and retry.</p>
+          <button type="button" onClick={() => refreshData()} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700">
+            <RefreshCw size={14} aria-hidden="true" /> Retry
           </button>
         </div>
-      </section>
+      ) : status.loading ? (
+        <p role="status" className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600">Loading the donor directory…</p>
+      ) : (
+        <>
 
-      {/* Main Grid */}
-      <section className="grid gap-6 lg:grid-cols-[280px_1fr]">
-        {/* Filter Drawer Card */}
-        <div className={`space-y-5 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm ${showMobileFilters ? 'block' : 'hidden sm:block'}`}>
-          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-            <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
-              <Filter size={16} className="text-red-600" />
-              <span>Filters</span>
+          <section aria-labelledby="results-heading" className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 id="results-heading" className="text-base font-bold text-slate-900" aria-live="polite">
+                {patientGroup ? `Donors who can give to ${/^[AO]/.test(patientGroup) ? 'an' : 'a'} ${patientGroup} patient` : 'All available donors'}
+                <span className="ml-2 font-normal text-slate-600">({results.length})</span>
+              </h2>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedGroup('All')
-                setMaxDistance('20')
-                setAvailabilityFilter('All')
-                setVerifiedOnly(false)
-              }}
-              className="text-xs font-medium text-red-600 hover:underline"
-            >
-              Reset All
-            </button>
-          </div>
 
-          <div className="space-y-4 text-xs sm:text-sm">
-            <label className="block space-y-1.5">
-              <span className="font-semibold text-slate-700">Blood Group</span>
-              <select
-                value={selectedGroup}
-                onChange={(e) => setSelectedGroup(e.target.value)}
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100"
-              >
-                <option value="All">All Blood Groups</option>
-                {['O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-'].map((grp) => (
-                  <option key={grp} value={grp}>{grp}</option>
-                ))}
-              </select>
-            </label>
-
-            <label className="block space-y-1.5">
-              <span className="font-semibold text-slate-700">Maximum Distance</span>
-              <select
-                value={maxDistance}
-                onChange={(e) => setMaxDistance(e.target.value)}
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100"
-              >
-                <option value="3">Within 3 km</option>
-                <option value="5">Within 5 km</option>
-                <option value="10">Within 10 km</option>
-                <option value="20">Within 20 km</option>
-              </select>
-            </label>
-
-            <label className="block space-y-1.5">
-              <span className="font-semibold text-slate-700">Availability</span>
-              <select
-                value={availabilityFilter}
-                onChange={(e) => setAvailabilityFilter(e.target.value)}
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100"
-              >
-                <option value="All">Any Status</option>
-                <option value="Available">Available Now</option>
-                <option value="Available Later">Available Later</option>
-              </select>
-            </label>
-
-            <label className="flex items-center gap-3 pt-2 text-xs font-semibold text-slate-700 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={verifiedOnly}
-                onChange={(e) => setVerifiedOnly(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-300 text-red-600 focus:ring-red-500"
-              />
-              <span>Verified Donors Only</span>
-            </label>
-          </div>
-        </div>
-
-        {/* Results List */}
-        <div className="space-y-4">
-          <div className="flex items-center justify-between text-xs font-medium text-slate-500 px-1">
-            <span>Showing {filteredDonors.length} compatible donor{filteredDonors.length === 1 ? '' : 's'}</span>
-            <span>Filtered by availability</span>
-          </div>
-
-          {filteredDonors.length > 0 ? (
-            filteredDonors.map((donor) => (
-              <div key={donor.id} className="rounded-3xl border border-slate-200 bg-white p-5 sm:p-6 shadow-sm transition hover:border-red-200 hover:shadow-md">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div className="flex items-center gap-3.5">
-                    <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-red-50 text-xl font-semibold text-red-600 shrink-0">
-                      {donor.name?.charAt(0) || 'D'}
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h3 className="text-base sm:text-lg font-bold text-slate-900">{donor.name}</h3>
-                        {donor.verified && <ShieldCheck size={16} className="text-emerald-600 shrink-0" title="Verified Donor" />}
+            {results.length > 0 ? (
+              <ul className="grid gap-3 md:grid-cols-2">
+                {visible.map((donor) => (
+                  <li key={donor.id} className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-card">
+                    <div className="flex items-center gap-3">
+                      <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-red-50 text-base font-bold text-red-700" aria-hidden="true">
+                        {donor.blood_group}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <h3 className="truncate text-base font-semibold text-slate-900">{donor.name}</h3>
+                          {donor.verified ? <ShieldCheck size={16} className="shrink-0 text-emerald-700" aria-label="Partner reviewed" /> : null}
+                        </div>
+                        <p className="text-sm text-slate-600">{donor.blood_group} · {donor.city || 'City not shared'}</p>
                       </div>
-                      <p className="text-xs sm:text-sm font-semibold text-red-600">{donor.blood_group} • {donor.city}</p>
-                      <p className="mt-1 text-xs text-slate-500">Approx. {donor.distance_km} km away · donation suitability is reviewed by a partner</p>
+                      <span className="rounded-md bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-800">Available</span>
                     </div>
-                  </div>
-
-                  <div className="flex items-center justify-between sm:flex-col sm:items-end gap-2 border-t border-slate-100 sm:border-t-0 pt-3 sm:pt-0">
-                    <span className={`inline-flex rounded-full px-3 py-1 text-[11px] font-bold ${donor.availability === 'Available' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
-                      {donor.availability}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-slate-100">
-                  <p className="text-xs leading-5 text-slate-500">Phone numbers, addresses, and medical details remain private until a coordinator approves a match.</p>
-                  <div className="flex gap-2">
-                    <Link
-                      to={`/donor/${donor.id}`}
-                      className="flex-1 sm:flex-initial text-center rounded-2xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 transition"
-                    >
-                      View Profile
-                    </Link>
-                    <Link
-                      to="/request-blood"
-                      className="flex-1 sm:flex-initial text-center rounded-2xl bg-red-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-red-700 transition"
-                    >
-                      Request coordinator review
-                    </Link>
-                  </div>
+                    <div className="flex gap-2">
+                      <Link to={`/donor/${donor.id}`} className="flex-1 rounded-lg border border-slate-300 px-3 py-2.5 text-center text-sm font-semibold text-slate-800 transition hover:bg-slate-50">
+                        View entry
+                      </Link>
+                      <Link to="/request-blood" className="flex-1 rounded-lg bg-red-600 px-3 py-2.5 text-center text-sm font-semibold text-white transition hover:bg-red-700">
+                        Request blood
+                      </Link>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {results.length > visibleCount ? (
+              <div className="flex justify-center">
+                <button type="button" onClick={() => setShown({ key: filterKey, count: visibleCount + PAGE_SIZE })} className="rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50">
+                  Show more ({results.length - visibleCount} left)
+                </button>
+              </div>
+            ) : null}
+            {results.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center">
+                <p className="text-sm font-semibold text-slate-900">No available donors match these filters.</p>
+                <p className="mt-1 text-sm text-slate-600">Try another city or clear the filters. For urgent needs, send a request so the hospital can search its own registry.</p>
+                <div className="mt-4 flex flex-wrap justify-center gap-2">
+                  {hasFilters ? (
+                    <button type="button" onClick={resetFilters} className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50">Clear filters</button>
+                  ) : null}
+                  <Link to="/request-blood" className="rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700">Request blood</Link>
                 </div>
               </div>
-            ))
-          ) : (
-            <div className="rounded-3xl border border-dashed border-slate-300 bg-white p-8 text-center">
-              <p className="text-sm font-semibold text-slate-900">No donors found matching your exact filter parameters.</p>
-              <p className="mt-2 text-xs text-slate-500">Try widening your distance range or choosing all blood groups.</p>
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedGroup('All')
-                  setMaxDistance('20')
-                  setAvailabilityFilter('All')
-                  setVerifiedOnly(false)
-                }}
-                className="mt-4 rounded-full bg-red-600 px-5 py-2 text-xs font-bold text-white shadow-sm hover:bg-red-700"
-              >
-                Reset Search Filters
-              </button>
-            </div>
-          )}
-        </div>
-      </section>
-
+            ) : null}
+            <p className="text-xs text-slate-600">Donation suitability is always confirmed by the hospital or blood bank, not by this directory.</p>
+          </section>
+        </>
+      )}
     </div>
   )
 }
-

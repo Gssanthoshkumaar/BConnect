@@ -1,3 +1,5 @@
+// Mirrors enforce_blood_request_transition in the database, which is the real
+// guard; the UI uses it only to offer the next step.
 const transitions = {
   DRAFT: ['REVIEWED', 'CANCELLED'],
   REVIEWED: ['MATCHED', 'CANCELLED'],
@@ -5,6 +7,8 @@ const transitions = {
   CONFIRMED: ['FULFILLED', 'CANCELLED'],
   FULFILLED: [],
   CANCELLED: [],
+  // Requests created before the pilot workflow; the database allows review.
+  OPEN: ['REVIEWED', 'CANCELLED'],
 }
 
 const labels = {
@@ -14,10 +18,7 @@ const labels = {
   CONFIRMED: 'Match confirmed',
   FULFILLED: 'Donation fulfilled',
   CANCELLED: 'Request cancelled',
-}
-
-export function canTransition(fromStatus, toStatus) {
-  return transitions[fromStatus]?.includes(toStatus) ?? false
+  OPEN: 'Awaiting coordinator review',
 }
 
 export function nextCoordinatorStatus(status) {
@@ -27,5 +28,3 @@ export function nextCoordinatorStatus(status) {
 export function statusLabel(status) {
   return labels[status] ?? 'Status unavailable'
 }
-
-export const pilotConsentVersion = 'pilot-v1'

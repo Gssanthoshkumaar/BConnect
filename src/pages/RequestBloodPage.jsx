@@ -1,222 +1,85 @@
-import { useContext, useEffect, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { AuthContext } from '../lib/auth'
-import { CheckCircle2, Calendar, AlertTriangle } from 'lucide-react'
-import { validateEmergencyRequest } from '../lib/validation.js'
-import { createPilotRequest } from '../lib/pilotApi.js'
+import { CheckCircle2, AlertTriangle, Loader2 } from 'lucide-react'
+import { buildRequiredAt, validateEmergencyRequest } from '../lib/validation.js'
+import { createPilotRequest, newIdempotencyKey } from '../lib/pilotApi.js'
 import { isSupabaseConfigured, supabase } from '../lib/supabaseClient.js'
+import { APP_TIME_ZONE, BLOOD_GROUPS, formatDateTime, friendlyError, todayInIndia } from '../lib/utils.js'
+import { CITIES_AND_HOSPITALS } from '../data/hospitals.js'
 
-const CITIES_AND_HOSPITALS = {
-  "Ariyalur": [
-    "Government Head Quarters Hospital, Ariyalur",
-    "Ariyalur Clinic & Blood Storage Centre"
-  ],
-  "Chengalpattu": [
-    "Chengalpattu Government Hospital",
-    "Global Hospital, Perumbakkam",
-    "Karpaga Vinayaga Institute of Medical Sciences"
-  ],
-  "Chennai": [
-    "Rajiv Gandhi Government General Hospital",
-    "Apollo Hospitals, Greams Road",
-    "Fortis Malar Hospital",
-    "Madras Medical Mission",
-    "MIOT International",
-    "Sri Ramachandra Medical Centre",
-    "SIMS Hospital"
-  ],
-  "Coimbatore": [
-    "Coimbatore Medical College Hospital (CMCH)",
-    "PSG Hospitals",
-    "G. Kuppuswamy Naidu Memorial Hospital (GKNM)",
-    "KMCH (Kovai Medical Center and Hospital)",
-    "Royal Care Super Speciality Hospital"
-  ],
-  "Cuddalore": [
-    "Government Head Quarters Hospital, Cuddalore",
-    "Rajah Muthiah Medical College Hospital (Chidambaram)"
-  ],
-  "Dharmapuri": [
-    "Dharmapuri Government Medical College Hospital",
-    "Senthil Hospital"
-  ],
-  "Dindigul": [
-    "Government Head Quarters Hospital, Dindigul",
-    "St. Joseph Hospital"
-  ],
-  "Erode": [
-    "Government IRT Perundurai Medical College Hospital",
-    "Erode Trust Hospital",
-    "KMCH Speciality Hospital, Erode"
-  ],
-  "Kallakurichi": [
-    "Government Head Quarters Hospital, Kallakurichi"
-  ],
-  "Kanchipuram": [
-    "Government Head Quarters Hospital, Kanchipuram",
-    "Meenakshi Medical College Hospital"
-  ],
-  "Kanyakumari": [
-    "Kanyakumari Government Medical College Hospital",
-    "Sree Mookambika Institute of Medical Sciences"
-  ],
-  "Karur": [
-    "Government Medical College Hospital, Karur",
-    "Karur Amaravathi Hospital"
-  ],
-  "Krishnagiri": [
-    "Government Head Quarters Hospital, Krishnagiri",
-    "Narayana Hrudayalaya Blood Centre"
-  ],
-  "Madurai": [
-    "Government Rajaji Hospital",
-    "Meenakshi Mission Hospital & Research Centre",
-    "Apollo Speciality Hospitals, Lake Area",
-    "Velammal Medical College Hospital",
-    "Grace Kennett Hospital",
-    "Vadamalayan Hospitals"
-  ],
-  "Mayiladuthurai": [
-    "Government Hospital, Mayiladuthurai"
-  ],
-  "Nagapattinam": [
-    "Government Head Quarters Hospital, Nagapattinam"
-  ],
-  "Namakkal": [
-    "Government Medical College Hospital, Namakkal",
-    "Namakkal Trust Hospital"
-  ],
-  "Nilgiris": [
-    "Government Head Quarters Hospital, Ooty"
-  ],
-  "Perambalur": [
-    "Government Head Quarters Hospital, Perambalur",
-    "Dhanalakshmi Srinivasan Medical College"
-  ],
-  "Pudukkottai": [
-    "Government Medical College Hospital, Pudukkottai"
-  ],
-  "Ramanathapuram": [
-    "Government Medical College Hospital, Ramanathapuram",
-    "Pioneer Hospital"
-  ],
-  "Ranipet": [
-    "Government Hospital, Ranipet",
-    "Scudder Memorial Hospital"
-  ],
-  "Salem": [
-    "Government Mohan Kumaramangalam Medical College",
-    "Salem Gopi Hospital",
-    "Manipal Hospital, Salem",
-    "Salem Neuro Hospital"
-  ],
-  "Sivaganga": [
-    "Government Medical College Hospital, Sivaganga"
-  ],
-  "Tenkasi": [
-    "Government District Headquarters Hospital, Tenkasi"
-  ],
-  "Thanjavur": [
-    "Thanjavur Government Medical College Hospital",
-    "Our Lady of Health Hospital"
-  ],
-  "Theni": [
-    "Government Theni Medical College Hospital"
-  ],
-  "Thoothukudi": [
-    "Thoothukudi Government Medical College Hospital",
-    "Sacred Heart Hospital"
-  ],
-  "Tiruchirappalli": [
-    "KAP Viswanathan Government Medical College",
-    "Apollo Speciality Hospitals, Trichy",
-    "Kauvery Hospital",
-    "Frontier Lifeline Hospital",
-    "Cethar Hospital"
-  ],
-  "Tirunelveli": [
-    "Tirunelveli Government Medical College Hospital",
-    "Galaxy Hospital",
-    "Shifa Hospital"
-  ],
-  "Tirupathur": [
-    "Government Hospital, Tirupathur"
-  ],
-  "Tiruppur": [
-    "Government Head Quarters Hospital, Tiruppur",
-    "Revathi Medical Center"
-  ],
-  "Tiruvallur": [
-    "Government Head Quarters Hospital, Tiruvallur"
-  ],
-  "Tiruvannamalai": [
-    "Government Medical College Hospital, Tiruvannamalai"
-  ],
-  "Tiruvarur": [
-    "Tiruvarur Government Medical College Hospital"
-  ],
-  "Vellore": [
-    "Christian Medical College (CMC), Vellore",
-    "Government Vellore Medical College Hospital"
-  ],
-  "Viluppuram": [
-    "Government Medical College Hospital, Viluppuram"
-  ],
-  "Virudhunagar": [
-    "Government Medical College Hospital, Virudhunagar",
-    "Sivakasi Government Hospital"
-  ],
-  "Bangalore": [
-    "Narayana Health City",
-    "Manipal Hospital, Old Airport Road",
-    "Fortis Hospital, Bannerghatta Road",
-    "St. John's Medical College Hospital",
-    "Apollo Hospitals, Jayanagar"
-  ]
-}
+const OTHER = 'Other'
 
 const initialState = {
   blood_group: 'O+',
-  units: 1,
+  units: '1',
   hospital_name: '',
   city: '',
   custom_hospital_name: '',
-  required_date: '', // Holds Date portion (YYYY-MM-DD)
+  required_date: '',
   required_time_hour: '12',
   required_time_minute: '00',
-  required_time_period: 'AM',
+  required_time_period: 'PM',
   emergency_level: 'HIGH',
   patient_name: '',
   additional_info: '',
 }
 
+const inputClass = 'w-full rounded-lg border border-slate-300 bg-white px-3.5 py-3 text-sm text-slate-900 outline-none placeholder:text-slate-500 focus:border-red-500 focus:ring-2 focus:ring-red-100 aria-[invalid=true]:border-red-600'
+
+// Plain-language read-back of the chosen deadline, so mistakes are obvious.
+function formatNeededBy(form) {
+  const iso = buildRequiredAt(form)
+  if (!iso) return 'Pick the date, then the time the blood is needed.'
+  const when = new Date(iso)
+  const text = when.toLocaleString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true, timeZone: APP_TIME_ZONE })
+  return when <= new Date() ? `${text} is in the past. Choose a later time.` : `Needed by ${text}`
+}
+
+
+
 export default function RequestBloodPage() {
-  const { user } = useContext(AuthContext)
+  const { user, refreshRequests } = useContext(AuthContext)
   const [form, setForm] = useState(initialState)
   const [status, setStatus] = useState(null)
+  const [fieldErrors, setFieldErrors] = useState({})
   const [loading, setLoading] = useState(false)
   const [organizations, setOrganizations] = useState([])
+  const [orgState, setOrgState] = useState({ loading: isSupabaseConfigured, error: '' })
   const [organizationId, setOrganizationId] = useState('')
   const [consentAccepted, setConsentAccepted] = useState(false)
+  const idempotencyKeyRef = useRef(newIdempotencyKey())
+  const statusRef = useRef(null)
 
-  useEffect(() => {
+  const loadOrganizations = () => {
     if (!isSupabaseConfigured) return
+    setOrgState({ loading: true, error: '' })
     supabase.from('pilot_organizations').select('id, display_name, city').eq('verification_status', 'VERIFIED').order('display_name')
-      .then(({ data }) => {
+      .then(({ data, error }) => {
+        if (error) {
+          setOrgState({ loading: false, error: 'Verified partners could not be loaded. Check your connection and retry.' })
+          return
+        }
         setOrganizations(data || [])
         if (data?.length === 1) setOrganizationId(data[0].id)
+        setOrgState({ loading: false, error: '' })
       })
-  }, [])
+  }
+
+  useEffect(loadOrganizations, [])
+
+  useEffect(() => {
+    if (status && status.type !== 'loading' && !status.focusField) statusRef.current?.focus()
+  }, [status])
 
   const handleChange = (event) => {
     const { name, value } = event.target
+    // Editing the form after a failed attempt starts a new logical request.
+    idempotencyKeyRef.current = newIdempotencyKey()
+    setFieldErrors((current) => ({ ...current, [name]: undefined }))
     if (name === 'city') {
-      const firstHospital = CITIES_AND_HOSPITALS[value]?.[0] || 'Other'
-      setForm((current) => ({
-        ...current,
-        city: value,
-        hospital_name: firstHospital,
-        custom_hospital_name: ''
-      }))
+      const firstHospital = CITIES_AND_HOSPITALS[value]?.[0] || OTHER
+      setForm((current) => ({ ...current, city: value, hospital_name: firstHospital, custom_hospital_name: '' }))
     } else {
       setForm((current) => ({ ...current, [name]: value }))
     }
@@ -224,18 +87,36 @@ export default function RequestBloodPage() {
 
   const handleSubmit = async (event) => {
     event.preventDefault()
-    const hour = (Number(form.required_time_hour) % 12) + (form.required_time_period === 'PM' ? 12 : 0)
-    const requiredAt = `${form.required_date}T${String(hour).padStart(2, '0')}:${form.required_time_minute}:00`
-    const hospitalName = form.hospital_name === 'Other' ? form.custom_hospital_name : form.hospital_name
+    if (loading) return
+    const requiredAt = buildRequiredAt(form)
+    const hospitalName = (form.hospital_name === OTHER ? form.custom_hospital_name : form.hospital_name).trim()
     const validation = validateEmergencyRequest({
       patientName: form.patient_name,
       bloodGroup: form.blood_group,
+      units: Number(form.units),
       hospitalName,
       city: form.city,
+      notes: form.additional_info,
       requiredAt,
     })
     if (!validation.valid) {
-      setStatus({ type: 'error', message: Object.values(validation.errors)[0] })
+      const errors = validation.errors
+      const nextErrors = {
+        blood_group: errors.bloodGroup,
+        units: errors.units,
+        city: errors.city,
+        hospital_name: errors.hospitalName,
+        required_date: errors.requiredAt,
+        patient_name: errors.patientName,
+        additional_info: errors.notes,
+      }
+      setFieldErrors(nextErrors)
+      const count = Object.values(nextErrors).filter(Boolean).length
+      setStatus({ type: 'error', message: count > 1 ? `Please fix the ${count} highlighted fields.` : `Please fix the highlighted field: ${Object.values(errors)[0]}`, focusField: true })
+      // Move focus to the first invalid field (in form order) so it is visible and announced.
+      const firstInvalid = Object.keys(nextErrors).find((key) => nextErrors[key])
+      const target = firstInvalid === 'hospital_name' && form.hospital_name === OTHER ? 'custom_hospital_name' : firstInvalid
+      requestAnimationFrame(() => event.target.elements?.namedItem?.(target)?.focus?.())
       return
     }
     if (!consentAccepted) {
@@ -247,204 +128,274 @@ export default function RequestBloodPage() {
       return
     }
     if (!organizationId) {
-      setStatus({ type: 'error', message: 'A verified pilot partner is not yet available. Contact the hospital directly for urgent help.' })
+      setStatus({ type: 'error', message: 'Choose the verified partner that should review this request.' })
       return
     }
-    
-    setLoading(true)
-    setStatus({ type: 'loading', message: 'Submitting your request for verified coordinator review...' })
 
-    // Merge date, time, and AM/PM into required_date
-    const combinedDateTime = `${form.required_date} ${form.required_time_hour}:${form.required_time_minute} ${form.required_time_period}`
-    
-    const requestPayload = {
-      ...form,
-      hospital_name: hospitalName,
-      required_date: combinedDateTime
-    }
+    setLoading(true)
+    setStatus({ type: 'loading', message: 'Submitting your request for verified coordinator review…' })
 
     try {
-      await createPilotRequest({
-        requesterId: user.id,
+      const created = await createPilotRequest({
         organizationId,
+        idempotencyKey: idempotencyKeyRef.current,
         request: {
-          patient_name: requestPayload.patient_name,
-          blood_group: requestPayload.blood_group,
-          units: Number(requestPayload.units),
-          hospital_name: requestPayload.hospital_name,
-          city: requestPayload.city,
-          required_date: requestPayload.required_date,
-          emergency_level: requestPayload.emergency_level,
-          additional_notes: requestPayload.additional_info || null,
+          patient_name: form.patient_name.trim(),
+          blood_group: form.blood_group,
+          units: Number(form.units),
+          hospital_name: hospitalName,
+          city: form.city,
+          required_by: requiredAt,
+          emergency_level: form.emergency_level,
+          additional_notes: form.additional_info.trim() || null,
         },
         userAgent: navigator.userAgent,
       })
-      setStatus({ type: 'success', message: `Request submitted for verified coordinator review. Required deadline: ${combinedDateTime}` })
+      setStatus({
+        type: 'success',
+        message: `Request submitted for verified coordinator review. Required by ${formatDateTime(created?.required_by || requiredAt)}.`,
+        requestId: created?.id,
+      })
       setForm(initialState)
+      setFieldErrors({})
       setConsentAccepted(false)
+      idempotencyKeyRef.current = newIdempotencyKey()
+      refreshRequests?.()
     } catch (err) {
-      console.error('Request broadcast failed:', err)
-      setStatus({ type: 'error', message: `Request could not be submitted: ${err.message || 'Please try again.'}` })
+      console.error('Request submission failed:', err)
+      setStatus({ type: 'error', message: `Request could not be submitted. ${friendlyError(err, 'Please try again, or contact the hospital directly.')}` })
     } finally {
       setLoading(false)
     }
   }
 
+  const describedBy = (name) => (fieldErrors[name] ? `${name}-error` : undefined)
+  // aria-hidden keeps the message out of the label's accessible name; it is
+  // still announced as the field's description through aria-describedby.
+  const fieldError = (name) => (fieldErrors[name] ? <span id={`${name}-error`} aria-hidden="true" className="block text-xs font-semibold text-red-700">{fieldErrors[name]}</span> : null)
+  const hospitals = CITIES_AND_HOSPITALS[form.city] || []
+  const noPartner = isSupabaseConfigured && !orgState.loading && !orgState.error && organizations.length === 0
+
+  const label = 'block text-sm font-semibold text-slate-800'
+  const select = 'w-full rounded-lg border border-slate-300 bg-white px-2 py-3 text-sm text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100'
+
   return (
-    <div className="space-y-6 max-w-4xl mx-auto py-4">
-      {/* Header card */}
-      <section className="rounded-3xl border border-slate-200 bg-white p-6 sm:p-8 shadow-sm">
-        <p className="inline-flex rounded-full bg-red-50 px-3.5 py-1 text-xs font-bold uppercase tracking-[0.28em] text-red-600">
-          Coordinator-reviewed request
-        </p>
-        <h1 className="mt-4 text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">Create Emergency Blood Request</h1>
-        <p className="mt-2 text-xs sm:text-sm text-slate-600 leading-relaxed">
-          Submit only the minimum necessary details. Requests are protected participant records, not public broadcasts; a verified coordinator should confirm every match.
-        </p>
+    <div className="space-y-6">
+      <section>
+        <p className="text-sm font-medium text-slate-600">Reviewed by a verified hospital</p>
+        <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">Request blood</h1>
+        <p className="mt-1 max-w-2xl text-sm text-slate-600">Share only what the hospital needs. Only you and the partner coordinator can see this request.</p>
       </section>
 
-      {/* Main Form card */}
-      <section className="rounded-3xl border border-slate-200 bg-white p-6 sm:p-8 shadow-sm">
-        <form onSubmit={handleSubmit} className="space-y-6">
-          
-          <div className="grid gap-6 sm:grid-cols-2 text-xs sm:text-sm">
-            <label className="space-y-1.5">
-              <span className="font-bold text-slate-700">Blood Group Required</span>
-              <select name="blood_group" value={form.blood_group} onChange={handleChange} className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-3 text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100">
-                {['O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-'].map(grp => (
-                  <option key={grp} value={grp}>{grp}</option>
-                ))}
-              </select>
-            </label>
-
-            <label className="space-y-1.5">
-              <span className="font-bold text-slate-700">Units / Bags Required</span>
-              <input type="number" name="units" value={form.units} min="1" onChange={handleChange} required className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-3 text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100" />
-            </label>
-
-            <label className="space-y-1.5">
-              <span className="font-bold text-slate-700">City / Location</span>
-              <select name="city" value={form.city} onChange={handleChange} className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-3 text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100">
-                <option value="" disabled>Select the city</option>
-                {Object.keys(CITIES_AND_HOSPITALS).map(city => (
-                  <option key={city} value={city}>{city}</option>
-                ))}
-              </select>
-            </label>
-
-            <label className="space-y-1.5">
-              <span className="font-bold text-slate-700">Hospital / Blood Bank Name</span>
-              <select name="hospital_name" value={form.hospital_name} onChange={handleChange} className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-3 text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100">
-                <option value="" disabled>Select a hospital or blood bank</option>
-                {(CITIES_AND_HOSPITALS[form.city] || []).map(hosp => (
-                  <option key={hosp} value={hosp}>{hosp}</option>
-                ))}
-                <option value="Other">Other / Type manually</option>
-              </select>
-            </label>
-
-            {form.hospital_name === 'Other' && (
-              <label className="space-y-1.5 sm:col-span-2">
-                <span className="font-bold text-slate-700">Specify Hospital Name</span>
-                <input
-                  name="custom_hospital_name"
-                  value={form.custom_hospital_name}
-                  onChange={handleChange}
-                  placeholder="Enter custom hospital name"
-                  required
-                  className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-3 text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100"
-                />
-              </label>
-            )}
+      {noPartner ? (
+        <section role="alert" className="flex gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950">
+          <AlertTriangle size={20} className="mt-0.5 shrink-0 text-amber-700" aria-hidden="true" />
+          <div>
+            <h2 className="text-base font-bold">No verified partner is available yet</h2>
+            <p className="mt-1">Requests can only be reviewed by a verified hospital or blood-bank partner. For urgent help, contact the hospital directly or call 112.</p>
           </div>
+        </section>
+      ) : null}
 
-          {/* Date & Time with explicit AM/PM block */}
-          <div className="border-t border-slate-100 pt-6 space-y-4">
-            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <Calendar size={18} className="text-red-500" /> Required Deadline Details
-            </h3>
-            
-            <div className="grid gap-4 sm:grid-cols-2">
-              <label className="space-y-1.5 text-xs sm:text-sm">
-                <span className="font-bold text-slate-700">Required Date</span>
-                <input name="required_date" type="date" value={form.required_date} onChange={handleChange} required className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-3 text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100" />
-              </label>
+      <div className="grid items-start gap-6 lg:grid-cols-[1fr_320px]">
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-card sm:p-8">
+          <form onSubmit={handleSubmit} noValidate className="space-y-8" aria-describedby="request-form-status">
+            <fieldset className="space-y-4">
+              <legend className="mb-4"><SectionTitle number="1" title="Patient" /></legend>
+              <div className="grid gap-4 text-sm sm:grid-cols-2">
+                <label className="space-y-1.5">
+                  <span className={label}>Blood group required</span>
+                  <select name="blood_group" value={form.blood_group} onChange={handleChange} aria-invalid={Boolean(fieldErrors.blood_group)} aria-describedby={describedBy('blood_group')} className={inputClass}>
+                    {BLOOD_GROUPS.map((grp) => <option key={grp} value={grp}>{grp}</option>)}
+                  </select>
+                  {fieldError('blood_group')}
+                </label>
 
-              {/* Explicit Time + AM/PM selector */}
-              <div className="space-y-1.5">
-                <span className="block font-bold text-slate-700 text-xs sm:text-sm">Required Time (AM/PM)</span>
-                <div className="flex gap-2">
-                  <select name="required_time_hour" value={form.required_time_hour} onChange={handleChange} className="flex-1 rounded-2xl border border-slate-200 bg-white px-2 py-3 text-xs sm:text-sm text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100">
-                    {['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12'].map(hr => (
-                      <option key={hr} value={hr}>{hr}</option>
-                    ))}
+                <label className="space-y-1.5">
+                  <span className={label}>Units / bags required (1–10)</span>
+                  <input type="number" name="units" inputMode="numeric" value={form.units} min="1" max="10" step="1" onChange={handleChange} required aria-invalid={Boolean(fieldErrors.units)} aria-describedby={describedBy('units')} className={inputClass} />
+                  {fieldError('units')}
+                </label>
+
+                <label className="space-y-1.5">
+                  <span className={label}>Urgency level</span>
+                  <select name="emergency_level" value={form.emergency_level} onChange={handleChange} className={inputClass}>
+                    <option value="CRITICAL">Critical: life-threatening, now</option>
+                    <option value="HIGH">High: urgent surgery</option>
+                    <option value="MEDIUM">Medium: within 24 hours</option>
+                    <option value="LOW">Low: scheduled transfusion</option>
                   </select>
-                  <span className="self-center font-bold text-slate-400">:</span>
-                  <select name="required_time_minute" value={form.required_time_minute} onChange={handleChange} className="flex-1 rounded-2xl border border-slate-200 bg-white px-2 py-3 text-xs sm:text-sm text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100">
-                    {['00', '05', '10', '15', '20', '25', '30', '35', '40', '45', '50', '55'].map(min => (
-                      <option key={min} value={min}>{min}</option>
-                    ))}
+                </label>
+
+                <label className="space-y-1.5">
+                  <span className={label}>Patient reference</span>
+                  <input name="patient_name" value={form.patient_name} onChange={handleChange} maxLength={80} placeholder="Initials, e.g. R.K." required aria-invalid={Boolean(fieldErrors.patient_name)} aria-describedby={describedBy('patient_name')} className={inputClass} />
+                  {fieldError('patient_name')}
+                </label>
+              </div>
+            </fieldset>
+
+            <fieldset className="space-y-4">
+              <legend className="mb-4"><SectionTitle number="2" title="Hospital" /></legend>
+              <div className="grid gap-4 text-sm sm:grid-cols-2">
+                <label className="space-y-1.5">
+                  <span className={label}>City</span>
+                  <select name="city" value={form.city} onChange={handleChange} required aria-invalid={Boolean(fieldErrors.city)} aria-describedby={describedBy('city')} className={inputClass}>
+                    <option value="" disabled>Select the city</option>
+                    {Object.keys(CITIES_AND_HOSPITALS).sort().map((city) => <option key={city} value={city}>{city}</option>)}
                   </select>
-                  
-                  {/* Explicit AM/PM Selector */}
-                  <select name="required_time_period" value={form.required_time_period} onChange={handleChange} className="w-24 rounded-2xl border-2 border-red-200 bg-red-50/50 px-2 py-3 text-xs sm:text-sm font-bold text-red-700 outline-none focus:border-red-500">
-                    <option value="AM">AM</option>
-                    <option value="PM">PM</option>
+                  {fieldError('city')}
+                </label>
+
+                <label className="space-y-1.5">
+                  <span className={label}>Hospital / blood bank</span>
+                  <select name="hospital_name" value={form.hospital_name} onChange={handleChange} disabled={!form.city} aria-invalid={Boolean(fieldErrors.hospital_name) && form.hospital_name !== OTHER} aria-describedby={describedBy('hospital_name')} className={`${inputClass} disabled:bg-slate-50 disabled:text-slate-500`}>
+                    <option value="" disabled>{form.city ? 'Select a hospital or blood bank' : 'Choose a city first'}</option>
+                    {hospitals.map((hosp) => <option key={hosp} value={hosp}>{hosp}</option>)}
+                    <option value={OTHER}>Other / type manually</option>
                   </select>
+                  {form.hospital_name !== OTHER ? fieldError('hospital_name') : null}
+                </label>
+
+                {form.hospital_name === OTHER && (
+                  <label className="space-y-1.5 sm:col-span-2">
+                    <span className={label}>Hospital name</span>
+                    <input name="custom_hospital_name" value={form.custom_hospital_name} onChange={handleChange} maxLength={160} placeholder="Enter the hospital or blood-bank name" required aria-invalid={Boolean(fieldErrors.hospital_name)} aria-describedby={describedBy('hospital_name')} className={inputClass} />
+                    {fieldError('hospital_name')}
+                  </label>
+                )}
+              </div>
+            </fieldset>
+
+            <fieldset className="space-y-4">
+              <legend className="mb-4"><SectionTitle number="3" title="Needed by" /></legend>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="space-y-1.5 text-sm">
+                  <span className={label}>Date</span>
+                  <input name="required_date" type="date" min={todayInIndia()} value={form.required_date} onChange={handleChange} required aria-invalid={Boolean(fieldErrors.required_date)} aria-describedby={describedBy('required_date')} className={inputClass} />
+                  {fieldError('required_date')}
+                </label>
+
+                <div className="space-y-1.5">
+                  <span className={label} id="time-label">Time</span>
+                  {/* Fixed grid so hour and minute never collapse; AM/PM is a two-button toggle. */}
+                  <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto] items-center gap-2" role="group" aria-labelledby="time-label">
+                    <select name="required_time_hour" aria-label="Hour" value={form.required_time_hour} onChange={handleChange} className={`${select} text-center font-semibold`}>
+                      {['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12'].map((hr) => <option key={hr} value={hr}>{hr}</option>)}
+                    </select>
+                    <span className="font-bold text-slate-500" aria-hidden="true">:</span>
+                    <select name="required_time_minute" aria-label="Minute" value={form.required_time_minute} onChange={handleChange} className={`${select} text-center font-semibold`}>
+                      {['00', '05', '10', '15', '20', '25', '30', '35', '40', '45', '50', '55'].map((min) => <option key={min} value={min}>{min}</option>)}
+                    </select>
+                    <div className="flex h-[46px] overflow-hidden rounded-lg border border-slate-300" role="radiogroup" aria-label="AM or PM">
+                      {['AM', 'PM'].map((period) => {
+                        const selected = form.required_time_period === period
+                        return (
+                          <button
+                            key={period}
+                            type="button"
+                            role="radio"
+                            aria-checked={selected}
+                            onClick={() => handleChange({ target: { name: 'required_time_period', value: period } })}
+                            className={`w-12 text-sm font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-red-400 ${selected ? 'bg-red-600 text-white' : 'bg-white text-slate-700 hover:bg-slate-50'}`}
+                          >
+                            {period}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                  <p className="text-xs text-slate-600">{formatNeededBy(form)}</p>
                 </div>
               </div>
+            </fieldset>
+
+            <fieldset className="space-y-4">
+              <legend className="mb-4"><SectionTitle number="4" title="Partner and consent" /></legend>
+              <label className="block space-y-1.5 text-sm">
+                <span className={label}>Verified hospital or blood bank to review it</span>
+                <select value={organizationId} onChange={(event) => setOrganizationId(event.target.value)} required={isSupabaseConfigured} disabled={orgState.loading || noPartner} className={`${inputClass} disabled:bg-slate-50`}>
+                  <option value="">{orgState.loading ? 'Loading verified partners…' : noPartner ? 'No verified partner yet' : 'Select the verified partner'}</option>
+                  {organizations.map((organization) => <option key={organization.id} value={organization.id}>{organization.display_name}{organization.city ? ` — ${organization.city}` : ''}</option>)}
+                </select>
+                {orgState.error ? (
+                  <span role="alert" className="block text-xs font-semibold text-red-700">
+                    {orgState.error} <button type="button" onClick={loadOrganizations} className="underline">Retry</button>
+                  </span>
+                ) : null}
+              </label>
+
+              <label className="block space-y-1.5 text-sm">
+                <span className={label}>Notes for the coordinator (optional)</span>
+                <textarea name="additional_info" value={form.additional_info} onChange={handleChange} rows="3" maxLength={500} aria-invalid={Boolean(fieldErrors.additional_info)} aria-describedby={`notes-count${fieldErrors.additional_info ? ' additional_info-error' : ''}`} placeholder="Non-medical details only, e.g. best time to reach the family. No phone numbers or medical records." className={inputClass} />
+                <span id="notes-count" className="block text-right text-xs text-slate-600">{form.additional_info.length}/500</span>
+                {fieldError('additional_info')}
+              </label>
+
+              <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm leading-6 text-slate-700">
+                <input type="checkbox" checked={consentAccepted} onChange={(event) => setConsentAccepted(event.target.checked)} className="mt-1 h-5 w-5 shrink-0 rounded border-slate-300 text-red-600 focus:ring-red-500" />
+                <span>I am authorised to make this request and agree that the selected hospital may review these details. I understand B Connect is not an emergency service. <Link to="/privacy" className="font-semibold text-red-700 underline">Privacy notice</Link></span>
+              </label>
+            </fieldset>
+
+            <div id="request-form-status" aria-live="polite">
+              {status && (
+                <div
+                  ref={statusRef}
+                  tabIndex={-1}
+                  role={status.type === 'error' ? 'alert' : 'status'}
+                  className={`flex items-start gap-2 rounded-xl p-4 text-sm focus:outline-none ${
+                    status.type === 'success' ? 'border border-emerald-200 bg-emerald-50 text-emerald-900'
+                      : status.type === 'error' ? 'border border-red-200 bg-red-50 text-red-900' : 'bg-slate-50 text-slate-700'
+                  }`}
+                >
+                  {status.type === 'success' ? <CheckCircle2 size={18} className="mt-0.5 shrink-0 text-emerald-600" aria-hidden="true" />
+                    : status.type === 'loading' ? <Loader2 size={18} className="mt-0.5 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
+                      : <AlertTriangle size={18} className="mt-0.5 shrink-0 text-red-600" aria-hidden="true" />}
+                  <span>
+                    {status.message}
+                    {status.type === 'success' ? <> <Link to={status.requestId ? `/request/${status.requestId}` : '/dashboard'} className="font-semibold underline">Track this request</Link></> : null}
+                  </span>
+                </div>
+              )}
             </div>
-          </div>
 
-          <div className="border-t border-slate-100 pt-6 grid gap-6 sm:grid-cols-2 text-xs sm:text-sm">
-            <label className="space-y-1.5 sm:col-span-2">
-              <span className="font-bold text-slate-700">Verified pilot hospital or blood-bank</span>
-              <select value={organizationId} onChange={(event) => setOrganizationId(event.target.value)} required={isSupabaseConfigured} className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-3 text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100">
-                <option value="">Select the verified partner</option>
-                {organizations.map((organization) => <option key={organization.id} value={organization.id}>{organization.display_name}{organization.city ? ` — ${organization.city}` : ''}</option>)}
-              </select>
-              <span className="block text-xs leading-5 text-slate-500">A coordinator at this partner reviews the request before a donor match or contact release.</span>
-            </label>
-            <label className="space-y-1.5">
-              <span className="font-bold text-slate-700">Urgency Level</span>
-              <select name="emergency_level" value={form.emergency_level} onChange={handleChange} className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-3 text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100">
-                <option value="HIGH">HIGH (Urgent Surgery / Critical)</option>
-                <option value="MEDIUM">MEDIUM (Within 24 Hours)</option>
-                <option value="LOW">LOW (Scheduled Transfusion)</option>
-              </select>
-            </label>
+            <button type="submit" disabled={loading || noPartner} className="w-full rounded-lg bg-red-600 px-6 py-4 text-base font-semibold text-white shadow-sm transition hover:bg-red-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-700 disabled:shadow-none">
+              {loading ? 'Submitting…' : 'Submit for coordinator review'}
+            </button>
+            {noPartner ? (
+              <p className="-mt-4 text-center text-sm text-slate-600">You can submit once a verified hospital or blood bank has joined. Until then, contact the hospital directly.</p>
+            ) : null}
+          </form>
+        </section>
 
-            <label className="space-y-1.5">
-              <span className="font-bold text-slate-700">Patient reference</span>
-              <input name="patient_name" value={form.patient_name} onChange={handleChange} placeholder="Use initials or a non-identifying reference" required className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-3 text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100" />
-            </label>
-          </div>
-
-          <label className="block space-y-1.5 text-xs sm:text-sm">
-            <span className="font-bold text-slate-700">Coordination notes (optional)</span>
-            <textarea name="additional_info" value={form.additional_info} onChange={handleChange} rows="3" maxLength="500" placeholder="Share only non-medical coordination details; do not include phone numbers, addresses, or clinical records." className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-3 text-slate-900 outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100" />
-          </label>
-
-          <label className="flex items-start gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-xs leading-5 text-slate-700">
-            <input type="checkbox" checked={consentAccepted} onChange={(event) => setConsentAccepted(event.target.checked)} className="mt-0.5 h-4 w-4 rounded border-slate-300 text-red-600 focus:ring-red-500" />
-            <span>I confirm I am authorised to submit this request, consent to minimum-necessary information being reviewed by the selected verified partner, and understand B Connect is not an emergency dispatch or clinical eligibility service.</span>
-          </label>
-
-          {status && (
-            <div className={`rounded-2xl p-4 text-xs sm:text-sm flex items-center gap-2 ${
-              status.type === 'success' ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 
-              status.type === 'error' ? 'bg-red-50 text-red-800 border border-red-200' : 'bg-slate-50 text-slate-700'
-            }`}>
-              {status.type === 'success' ? <CheckCircle2 size={18} className="shrink-0 text-emerald-600" /> : <AlertTriangle size={18} className="shrink-0 text-red-600" />}
-              <span>{status.message}</span>
-            </div>
-          )}
-
-          <button type="submit" disabled={loading} className="w-full rounded-2xl bg-red-600 px-6 py-4 text-xs sm:text-sm font-bold text-white shadow-sm transition hover:bg-red-700 active:scale-[0.99] disabled:opacity-50">
-            {loading ? 'Submitting...' : 'Submit for coordinator review'}
-          </button>
-        </form>
-      </section>
+        <aside className="space-y-4 lg:sticky lg:top-32">
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-card">
+            <h2 className="text-base font-bold text-slate-900">What happens next</h2>
+            <ol className="mt-3 space-y-3 text-sm text-slate-700">
+              {['The hospital coordinator reviews your request.', 'They check donors and confirm a safe match.', 'Follow each step on your dashboard.'].map((text, index) => (
+                <li key={text} className="flex gap-3">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-red-50 text-xs font-bold text-red-700" aria-hidden="true">{index + 1}</span>
+                  <span>{text}</span>
+                </li>
+              ))}
+            </ol>
+          </section>
+          <section className="rounded-2xl bg-strip p-5 text-white">
+            <h2 className="text-base font-bold">Life-threatening emergency?</h2>
+            <p className="mt-1 text-sm leading-6 text-slate-200">Don&apos;t wait for this request. Call <a href="tel:112" className="font-semibold text-white underline">112</a> or the ambulance on <a href="tel:108" className="font-semibold text-white underline">108</a>.</p>
+          </section>
+        </aside>
+      </div>
     </div>
+  )
+}
+
+function SectionTitle({ number, title }) {
+  return (
+    <span className="flex items-center gap-2.5 text-base font-bold text-slate-900">
+      <span className="flex h-7 w-7 items-center justify-center rounded-full bg-red-600 text-xs font-bold text-white" aria-hidden="true">{number}</span>
+      {title}
+    </span>
   )
 }

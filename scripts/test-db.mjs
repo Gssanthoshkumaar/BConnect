@@ -1,0 +1,243 @@
+/**
+ * B Connect — blood donation coordination for India.
+ * Author: mukikabi2003b · flashbytes.dev
+ */
+// Applies every migration to an in-memory Postgres (PGlite) with a minimal
+// Supabase auth stub, then exercises RLS policies, grants, triggers and RPCs
+// as real `authenticated` users. Run with `npm run test:db`.
+import { PGlite } from '@electric-sql/pglite'
+import { readFile } from 'node:fs/promises'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const read = (p) => readFile(path.join(root, p), 'utf8')
+const db = new PGlite()
+let failures = 0
+const ok = (name) => console.log(`PASS ${name}`)
+const fail = (name, detail) => { failures++; console.log(`FAIL ${name}: ${detail}`) }
+
+async function expectOk(name, fn) {
+  try { const r = await fn(); ok(name); return r } catch (e) { fail(name, e.message) }
+}
+async function expectError(name, fn, pattern) {
+  try { await fn(); fail(name, 'expected an error') } catch (e) {
+    if (pattern && !pattern.test(e.message)) fail(name, `unexpected error: ${e.message}`)
+    else ok(`${name} (${e.message.split('\n')[0]})`)
+  }
+}
+const asUser = async (uid, fn) => {
+  await db.exec(`set role authenticated; select set_config('request.jwt.claims', '${JSON.stringify({ sub: uid, role: 'authenticated' })}', false);`)
+  try { return await fn() } finally { await db.exec(`reset role; select set_config('request.jwt.claims', '', false);`) }
+}
+
+const U1 = '11111111-1111-1111-1111-111111111111'
+const U2 = '22222222-2222-2222-2222-222222222222'
+const U3 = '33333333-3333-3333-3333-333333333333'
+const U4 = '44444444-4444-4444-4444-444444444444'
+const COORD = '55555555-5555-5555-5555-555555555555'
+
+await db.exec(`
+  create role anon nologin; create role authenticated nologin; create role service_role nologin;
+  grant usage on schema public to anon, authenticated, service_role;
+  create schema auth; grant usage on schema auth to anon, authenticated;
+  create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb default '{}'::jsonb);
+  create function auth.uid() returns uuid language sql stable as $$ select nullif(nullif(current_setting('request.jwt.claims', true), '')::json->>'sub', '')::uuid $$;
+  create function auth.role() returns text language sql stable as $$ select nullif(current_setting('request.jwt.claims', true), '')::json->>'role' $$;
+  grant execute on function auth.uid(), auth.role() to anon, authenticated;
+  create publication supabase_realtime;
+  insert into auth.users (id, email) values
+    ('${U1}', 'one@example.test'), ('${U2}', 'two@example.test'),
+    ('${U3}', 'three@example.test'), ('${U4}', 'four@example.test'), ('${COORD}', 'coord@example.test');
+`)
+
+const strip = (sql) => sql.replace(/create extension if not exists pgcrypto;/i, '')
+// `--all-in-one` builds the schema from supabase/supabase_all_in_one.sql instead
+// of the migration history, then runs every behaviour check below against it.
+const ALL_IN_ONE = process.argv.includes('--all-in-one')
+
+if (ALL_IN_ONE) {
+  await expectOk('supabase_all_in_one.sql applies', async () => db.exec(strip(await read('supabase/supabase_all_in_one.sql'))))
+  await expectOk('supabase_all_in_one.sql is re-runnable', async () => db.exec(strip(await read('supabase/supabase_all_in_one.sql'))))
+  // The same people the migration run starts with, already in their repaired state.
+  await db.exec(`
+    insert into public.profiles (id, email, full_name, blood_group, city, availability) values
+      ('${U1}', 'one@example.test', 'One', 'O+', 'Chennai', 'Available'),
+      ('${U2}', 'two@example.test', 'Two', 'B+', 'Chennai', 'Available'),
+      ('${U3}', 'three@example.test', 'Three', null, 'Madurai', 'Unavailable');
+    insert into public.notifications (user_id, title, body) values ('${U1}', 'Hello', 'First'), ('${U2}', 'Other', 'Second');
+  `)
+} else {
+  await expectOk('baseline migration applies', async () => db.exec(strip(await read('supabase/migrations/20260814163946_bconnect_security_baseline.sql'))))
+
+  // Legacy state that may exist on an older deployment.
+  await db.exec(`
+    insert into public.profiles (id, email, full_name, blood_group, city, availability) values
+      ('${U1}', 'one@example.test', 'One', 'O++', 'Chennai', 'Available'),
+      ('${U2}', 'two@example.test', 'Two', 'B+', 'Chennai', 'Available'),
+      ('${U3}', 'three@example.test', 'Three', 'Q', 'Madurai', 'Available Later');
+    insert into public.notifications (user_id, title, body) values ('${U1}', 'Hello', 'First'), ('${U2}', 'Other', 'Second');
+  `)
+  await expectOk('legacy notification helper applies', async () => db.exec(await read('supabase/legacy-sql/add_notification_policy.sql')))
+  await expectOk('pilot coordination migration applies', async () => db.exec(await read('supabase/migrations/20260814172516_pilot_coordination.sql')))
+  await expectOk('audit remediation migration applies', async () => db.exec(await read('supabase/migrations/20261123120000_audit_remediation.sql')))
+  await expectOk('audit remediation migration is re-runnable', async () => db.exec(await read('supabase/migrations/20261123120000_audit_remediation.sql')))
+  await expectOk('foreign key index migration applies', async () => db.exec(await read('supabase/migrations/20261123130000_foreign_key_indexes.sql')))
+  await expectOk('directory opt-in migration applies', async () => db.exec(await read('supabase/migrations/20261123140000_directory_opt_in.sql')))
+  await expectOk('second-pass hardening migration applies', async () => db.exec(await read('supabase/migrations/20261124100000_second_pass_hardening.sql')))
+  await expectOk('second-pass hardening migration is re-runnable', async () => db.exec(await read('supabase/migrations/20261124100000_second_pass_hardening.sql')))
+}
+const unindexed = await db.query(`select c.conrelid::regclass::text as tbl, a.attname as col from pg_constraint c
+  join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
+  join pg_class r on r.oid = c.conrelid join pg_namespace n on n.oid = r.relnamespace
+  where c.contype = 'f' and n.nspname = 'public'
+    and not exists (select 1 from pg_index i where i.indrelid = c.conrelid and i.indkey[0] = c.conkey[1])`)
+unindexed.rows.length === 0 ? ok('every public foreign key is indexed') : fail('every public foreign key is indexed', JSON.stringify(unindexed.rows))
+
+// Data repair
+const groups = await db.query(`select id, blood_group, availability from public.profiles order by id`)
+const g = Object.fromEntries(groups.rows.map((r) => [r.id, r]))
+if (!ALL_IN_ONE) {
+  g[U1].blood_group === 'O+' ? ok('O++ repaired to O+') : fail('O++ repaired to O+', g[U1].blood_group)
+  g[U3].blood_group === null ? ok('invalid blood group cleared') : fail('invalid blood group cleared', g[U3].blood_group)
+  g[U3].availability === 'Unavailable' ? ok('invalid availability normalised') : fail('invalid availability normalised', g[U3].availability)
+}
+const dir = await db.query(`select user_id, blood_group from public.donor_directory order by user_id`)
+dir.rows.some((r) => r.user_id === U3) ? fail('unknown blood group hidden from directory', 'still listed') : ok('unknown blood group hidden from directory')
+dir.rows.find((r) => r.user_id === U1)?.blood_group === 'O+' ? ok('directory shows repaired group') : fail('directory shows repaired group', JSON.stringify(dir.rows))
+const pol = await db.query(`select policyname from pg_policies where tablename = 'notifications'`)
+pol.rows.some((r) => r.policyname.includes('insert')) ? fail('legacy notification insert policy removed', JSON.stringify(pol.rows)) : ok('legacy notification insert policy removed')
+const pub = await db.query(`select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'notifications'`)
+pub.rows.length ? ok('notifications added to realtime publication') : fail('notifications added to realtime publication', 'missing')
+
+// Profiles
+await expectOk('profile insert binds email to identity', () => asUser(U4, () => db.query(`insert into public.profiles (id, email, full_name, blood_group, city, availability) values ('${U4}', 'spoof@evil.test', 'Four', 'AB-', 'Salem', 'Available')`)))
+const p4 = await db.query(`select email from public.profiles where id = '${U4}'`)
+p4.rows[0]?.email === 'four@example.test' ? ok('spoofed email replaced') : fail('spoofed email replaced', p4.rows[0]?.email)
+await expectError('profile rejects O++', () => asUser(U4, () => db.query(`update public.profiles set blood_group = 'O++' where id = '${U4}'`)), /profiles_blood_group_valid/)
+await expectError('profile cannot insert for another user', () => asUser(U4, () => db.query(`insert into public.profiles (id, email) values ('${COORD}', 'x@y.z')`)), /row-level security/)
+await expectOk('donor can switch availability', () => asUser(U4, () => db.query(`update public.profiles set availability = 'Unavailable' where id = '${U4}'`)))
+const hiddenFromOthers = await asUser(U2, () => db.query(`select user_id from public.donor_directory where user_id = '${U4}'`))
+hiddenFromOthers.rows.length === 0 ? ok('unavailable donor hidden from other members') : fail('unavailable donor hidden from other members', 'still visible')
+const ownRow = await asUser(U4, () => db.query(`select user_id from public.donor_directory where user_id = '${U4}'`))
+ownRow.rows.length === 1 ? ok('donor still sees own directory entry') : fail('donor still sees own directory entry', ownRow.rows.length)
+
+// Second pass: verification, defaults and email placeholders
+const def = await db.query(`select column_default from information_schema.columns where table_name = 'profiles' and column_name = 'availability'`)
+String(def.rows[0]?.column_default).includes("Unavailable") ? ok('new profiles default to Unavailable') : fail('new profiles default to Unavailable', def.rows[0]?.column_default)
+await db.exec(`update public.profiles set verified = true where id = '${U2}'`)
+await expectOk('donor edits own blood group', () => asUser(U2, () => db.query(`update public.profiles set blood_group = 'O-' where id = '${U2}'`)))
+const v2 = await db.query(`select p.verified as profile, d.verified as directory from public.profiles p join public.donor_directory d on d.user_id = p.id where p.id = '${U2}'`)
+v2.rows[0]?.profile === false && v2.rows[0]?.directory === false ? ok('self-edited blood group loses partner-reviewed flag') : fail('self-edited blood group loses partner-reviewed flag', JSON.stringify(v2.rows))
+await db.exec(`update public.profiles set verified = true, blood_group = 'B+' where id = '${U2}'`)
+const v2b = await db.query(`select verified, blood_group from public.profiles where id = '${U2}'`)
+v2b.rows[0]?.verified === true && v2b.rows[0]?.blood_group === 'B+' ? ok('operator correction keeps verification') : fail('operator correction keeps verification', JSON.stringify(v2b.rows))
+const U6 = '66666666-6666-6666-6666-666666666666'
+await db.exec(`insert into auth.users (id, email) values ('${U6}', null)`)
+await expectOk('phone-only identity can create a profile', () => asUser(U6, () => db.query(`insert into public.profiles (id, email, full_name) values ('${U6}', 'two@example.test', 'Six')`)))
+const p6 = await db.query(`select email, availability from public.profiles where id = '${U6}'`)
+p6.rows[0]?.email === `${U6}@no-email.invalid` ? ok('identity without email cannot claim an address') : fail('identity without email cannot claim an address', p6.rows[0]?.email)
+p6.rows[0]?.availability === 'Unavailable' ? ok('profile without availability is not listed') : fail('profile without availability is not listed', p6.rows[0]?.availability)
+
+// Directory privacy
+await expectOk('directory pseudonymous columns readable', () => asUser(U2, () => db.query(`select user_id, display_name, blood_group, city, availability, verified, donation_count from public.donor_directory`)))
+await expectError('directory last_donation_date not readable', () => asUser(U2, () => db.query(`select last_donation_date from public.donor_directory`)), /permission denied/)
+
+// Notifications
+const n1 = await asUser(U1, () => db.query(`update public.notifications set status = 'read' where user_id = '${U1}' returning id`))
+n1.rows.length === 1 ? ok('user marks own notification read') : fail('user marks own notification read', `${n1.rows.length} rows`)
+const n2 = await asUser(U1, () => db.query(`update public.notifications set status = 'read' where user_id = '${U2}' returning id`))
+n2.rows.length === 0 ? ok("user cannot touch another user's notification") : fail("user cannot touch another user's notification", `${n2.rows.length} rows`)
+await expectError('notification status must be valid', () => asUser(U1, () => db.query(`update public.notifications set status = 'hacked' where user_id = '${U1}'`)), /notifications_status_valid/)
+await expectError('browser cannot insert notifications', () => asUser(U1, () => db.query(`insert into public.notifications (user_id, title, body) values ('${U2}', 'Forged', 'x')`)), /permission denied/)
+await expectError('browser cannot change notification text', () => asUser(U1, () => db.query(`update public.notifications set body = 'x' where user_id = '${U1}'`)), /permission denied/)
+
+// Requests
+await db.exec(`
+  insert into public.pilot_organizations (id, legal_name, display_name, city, verification_status) values
+    ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Verified Hospital Trust', 'Verified Hospital', 'Chennai', 'VERIFIED'),
+    ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'Pending Hospital Trust', 'Pending Hospital', 'Chennai', 'PENDING');
+  insert into public.coordinator_memberships (organization_id, user_id, role) values ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '${COORD}', 'COORDINATOR');
+`)
+const call = (overrides = {}) => {
+  const a = {
+    org: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', patient: 'AB', group: 'O+', units: 2, hospital: 'City Hospital', city: 'Chennai',
+    by: `now() + interval '1 day'`, level: 'HIGH', notes: null, key: null, ...overrides,
+  }
+  const lit = (v) => (v === null ? 'null' : `'${v}'`)
+  return db.query(`select * from public.create_pilot_request(${lit(a.org)}::uuid, ${lit(a.patient)}, ${lit(a.group)}, ${a.units}, ${lit(a.hospital)}, ${lit(a.city)}, ${a.by}, ${lit(a.level)}, ${lit(a.notes)}, 'vitest', ${lit(a.key)}::uuid)`)
+}
+const KEY = 'cccccccc-cccc-cccc-cccc-cccccccccccc'
+const created = await expectOk('RPC creates consent and request atomically', () => asUser(U1, () => call({ key: KEY })))
+const req = created?.rows?.[0]
+req?.status === 'DRAFT' && req?.required_by && req?.consent_id ? ok('request stored as DRAFT with required_by and consent') : fail('request stored as DRAFT with required_by and consent', JSON.stringify(req))
+const again = await asUser(U1, () => call({ key: KEY }))
+again.rows[0]?.id === req?.id ? ok('idempotency key returns the same request') : fail('idempotency key returns the same request', JSON.stringify(again.rows[0]))
+const consents = await db.query(`select count(*)::int as n from public.request_consents where requester_id = '${U1}'`)
+consents.rows[0].n === 1 ? ok('retry did not create a second consent') : fail('retry did not create a second consent', consents.rows[0].n)
+const audit = await db.query(`select event_type, actor_id from public.request_audit_log where blood_request_id = '${req?.id}'`)
+audit.rows[0]?.actor_id === U1 ? ok('creation is audit-logged with the caller') : fail('creation is audit-logged with the caller', JSON.stringify(audit.rows))
+await expectError('duplicate request suppressed', () => asUser(U1, () => call()), /identical request/)
+await expectError('past deadline rejected', () => asUser(U1, () => call({ hospital: 'Other Hospital', by: `now() - interval '1 hour'` })), /required date/)
+await expectError('invalid blood group rejected', () => asUser(U1, () => call({ hospital: 'Other Hospital', group: 'O++' })), /valid blood group/)
+await expectError('units above 10 rejected', () => asUser(U1, () => call({ hospital: 'Other Hospital', units: 11 })), /between 1 and 10/)
+await expectError('unverified partner rejected', () => asUser(U1, () => call({ hospital: 'Other Hospital', org: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb' })), /verified pilot partner/)
+await expectError('oversized notes rejected', () => asUser(U1, () => call({ hospital: 'Other Hospital', notes: 'x'.repeat(501) })), /500 characters/)
+await expectError('anonymous caller rejected', () => call(), /Sign in|permission denied/)
+const consentsAfter = await db.query(`select count(*)::int as n from public.request_consents where requester_id = '${U1}'`)
+consentsAfter.rows[0].n === 1 ? ok('rejected requests left no orphan consent') : fail('rejected requests left no orphan consent', consentsAfter.rows[0].n)
+await expectError('direct request insert blocked', () => asUser(U1, () => db.query(`insert into public.blood_requests (requester_id, blood_group, hospital_name, city, status) values ('${U1}', 'O+', 'X Hospital', 'Chennai', 'DRAFT')`)), /permission denied/)
+await expectError('direct consent insert blocked', () => asUser(U1, () => db.query(`insert into public.request_consents (requester_id, consent_version) values ('${U1}', 'pilot-v1')`)), /permission denied/)
+for (let i = 0; i < 4; i++) await asUser(U2, () => call({ hospital: `Hospital ${i}` }))
+await asUser(U2, () => call({ hospital: 'Hospital 4' }))
+await expectError('hourly rate limit enforced', () => asUser(U2, () => call({ hospital: 'Hospital 5' })), /Too many requests/)
+const visible = await asUser(U2, () => db.query(`select id from public.blood_requests`))
+visible.rows.length === 5 ? ok('requester sees only own requests') : fail('requester sees only own requests', visible.rows.length)
+
+// Coordinator readiness
+const ready1 = await asUser(U1, () => db.query(`select public.coordinator_match_ready('${req?.id}') as ready`))
+ready1.rows[0].ready === false ? ok('non-coordinator readiness is false') : fail('non-coordinator readiness is false', ready1.rows[0].ready)
+const queue = await asUser(COORD, () => db.query(`select id from public.blood_requests`))
+queue.rows.length === 6 ? ok('coordinator sees partner queue') : fail('coordinator sees partner queue', queue.rows.length)
+await expectOk('coordinator moves DRAFT to REVIEWED', () => asUser(COORD, () => db.query(`update public.blood_requests set status = 'REVIEWED', reviewed_at = now() where id = '${req?.id}'`)))
+const ready2 = await asUser(COORD, () => db.query(`select public.coordinator_match_ready('${req?.id}') as ready`))
+ready2.rows[0].ready === false ? ok('readiness false without approved match') : fail('readiness false without approved match', ready2.rows[0].ready)
+await expectError('MATCHED blocked without approvals', () => asUser(COORD, () => db.query(`update public.blood_requests set status = 'MATCHED', assigned_donor_id = '${U2}' where id = '${req?.id}'`)), /eligibility review/)
+await db.exec(`
+  insert into public.donor_eligibility_reviews (id, organization_id, donor_id, status, reviewed_by) values ('dddddddd-dddd-dddd-dddd-dddddddddddd', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '${U2}', 'APPROVED', '${COORD}');
+  insert into public.match_approvals (blood_request_id, donor_id, eligibility_review_id, status, approved_by) values ('${req?.id}', '${U2}', 'dddddddd-dddd-dddd-dddd-dddddddddddd', 'APPROVED', '${COORD}');
+`)
+await expectOk('coordinator records escalation owner without status change', () => asUser(COORD, () => db.query(`update public.blood_requests set escalation_owner = 'Night desk' where id = '${req?.id}'`)))
+await expectOk('coordinator assigns donor before matching', () => asUser(COORD, () => db.query(`update public.blood_requests set assigned_donor_id = '${U2}' where id = '${req?.id}'`)))
+const reqUpd = await asUser(U1, () => db.query(`update public.blood_requests set status = 'CANCELLED' where id = '${req?.id}' returning id`)).catch((e) => ({ error: e.message }))
+reqUpd.error || reqUpd.rows?.length === 0 ? ok('requester cannot change request status') : fail('requester cannot change request status', JSON.stringify(reqUpd))
+const ready3 = await asUser(COORD, () => db.query(`select public.coordinator_match_ready('${req?.id}') as ready`))
+ready3.rows[0].ready === true ? ok('readiness true once protected approvals exist') : fail('readiness true once protected approvals exist', ready3.rows[0].ready)
+await expectOk('MATCHED allowed with approvals', () => asUser(COORD, () => db.query(`update public.blood_requests set status = 'MATCHED', matched_at = '2000-01-01' where id = '${req?.id}'`)))
+const stamped = await db.query(`select matched_at > now() - interval '1 minute' as fresh, reviewed_at is not null as reviewed, cancelled_at from public.blood_requests where id = '${req?.id}'`)
+stamped.rows[0]?.fresh && stamped.rows[0]?.reviewed ? ok('workflow timestamps come from the database clock') : fail('workflow timestamps come from the database clock', JSON.stringify(stamped.rows))
+await expectOk('coordinator edit with forged cancelled_at', () => asUser(COORD, () => db.query(`update public.blood_requests set escalation_owner = 'Day desk', cancelled_at = '2000-01-01' where id = '${req?.id}'`)))
+const forged = await db.query(`select cancelled_at from public.blood_requests where id = '${req?.id}'`)
+forged.rows[0]?.cancelled_at === null ? ok('client cannot forge stage timestamps') : fail('client cannot forge stage timestamps', JSON.stringify(forged.rows))
+await expectError('rate limit also enforced at insert time', () => db.query(`insert into public.blood_requests (requester_id, blood_group, hospital_name, city, status) values ('${U2}', 'O+', 'Bypass Hospital', 'Chennai', 'DRAFT')`), /Too many requests/)
+
+// Contact releases expire
+const u2req = await db.query(`select id from public.blood_requests where requester_id = '${U2}' limit 1`)
+await db.exec(`
+  insert into public.contact_releases (blood_request_id, requester_id, donor_id, requester_phone, donor_phone, release_reason, approved_by, expires_at) values
+    ('${req?.id}', '${U1}', '${U2}', '+911', '+912', 'match', '${COORD}', now() + interval '1 day'),
+    ('${u2req.rows[0].id}', '${U2}', '${U1}', '+912', '+911', 'match', '${COORD}', now() - interval '1 minute');
+`)
+const releases = await asUser(U1, () => db.query(`select blood_request_id from public.contact_releases`))
+releases.rows.length === 1 && releases.rows[0].blood_request_id === req?.id ? ok('expired contact release hidden, current one visible') : fail('expired contact release hidden, current one visible', JSON.stringify(releases.rows))
+
+// Partner applications
+const app = (name) => asUser(U3, () => db.query(`insert into public.organization_applications (applicant_id, legal_name, public_name, city, registration_reference, attestation) values ('${U3}', '${name}', '${name}', 'Madurai', 'REG-123', 'I attest')`))
+await expectError('blank application rejected', () => app(' '), /field_limits/)
+await app('Hospital One'); await app('Hospital Two'); await app('Hospital Three')
+await expectError('pending application cap enforced', () => app('Hospital Four'), /pending partner applications/)
+await expectError('applicant cannot set review fields', () => asUser(U4, () => db.query(`insert into public.organization_applications (applicant_id, legal_name, public_name, city, registration_reference, attestation, reviewed_by, reviewed_at) values ('${U4}', 'Forged Trust', 'Forged', 'Salem', 'REG-9', 'I attest', '${COORD}', now())`)), /permission denied/)
+await expectOk('applicant can still submit the form fields', () => asUser(U4, () => db.query(`insert into public.organization_applications (applicant_id, legal_name, public_name, city, registration_reference, attestation) values ('${U4}', 'Real Trust', 'Real', 'Salem', 'REG-10', 'I attest')`)))
+
+console.log(failures ? `\n${failures} FAILED` : '\nALL DATABASE CHECKS PASSED')
+process.exit(failures ? 1 : 0)

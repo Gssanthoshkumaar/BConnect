@@ -1,5 +1,7 @@
-import { readFile } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
 
+// Structural checks that run without a database. Behavioural checks (RLS,
+// grants, RPCs) run against a real Postgres in scripts/test-db.mjs.
 const migrations = [
   {
     file: 'supabase/migrations/20260814163946_bconnect_security_baseline.sql',
@@ -7,22 +9,60 @@ const migrations = [
   },
   {
     file: 'supabase/migrations/20260814172516_pilot_coordination.sql',
+    required: ['pilot_organizations', 'coordinator_memberships', 'request_consents', 'match_approvals', 'request_audit_log', 'enable row level security'],
+  },
+  {
+    file: 'supabase/migrations/20261123120000_audit_remediation.sql',
     required: [
-      'pilot_organizations',
-      'coordinator_memberships',
-      'request_consents',
-      'match_approvals',
-      'request_audit_log',
-      'enable row level security',
+      'function public.create_pilot_request',
+      'revoke insert on public.blood_requests from authenticated',
+      'required_by timestamptz',
+      'profiles_blood_group_valid',
+      'bind_profile_email_to_identity',
+      'notifications_update_self',
+      'supabase_realtime',
+      'coordinator_match_ready',
     ],
+    forbidden: ['grant insert on public.notifications', "with check (auth.role() = 'authenticated')"],
+  },
+  {
+    file: 'supabase/migrations/20261123130000_foreign_key_indexes.sql',
+    required: ['create index if not exists'],
+    forbidden: ['drop ', 'grant ', 'revoke '],
+  },
+  {
+    file: 'supabase/migrations/20261123140000_directory_opt_in.sql',
+    required: ["using (availability = 'available' or user_id = (select auth.uid()))"],
+    forbidden: ['using (true)'],
+  },
+  {
+    file: 'supabase/migrations/20261124100000_second_pass_hardening.sql',
+    required: [
+      "alter column availability set default 'unavailable'",
+      'profiles_reset_verification',
+      '@no-email.invalid',
+      'expires_at is null or expires_at > now()',
+      'revoke insert on public.organization_applications from authenticated',
+      'pg_advisory_xact_lock',
+      'blood_requests_rate_limit',
+      'blood_requests_stamp_times',
+    ],
+    forbidden: ['using (true)', "default 'available'", "'o+')"],
   },
 ]
+
+const files = await readdir('supabase/migrations')
+const misnamed = files.filter((name) => !/^\d{14}_[a-z0-9_]+\.sql$/.test(name))
+if (misnamed.length) throw new Error(`Migrations must be named <14-digit timestamp>_<name>.sql: ${misnamed.join(', ')}`)
+const known = new Set(migrations.map((m) => m.file.split('/').pop()))
+const unchecked = files.filter((name) => !known.has(name))
+if (unchecked.length) throw new Error(`Add verification rules for new migrations: ${unchecked.join(', ')}`)
 
 for (const migration of migrations) {
   const contents = (await readFile(migration.file, 'utf8')).toLowerCase()
   const missing = migration.required.filter((term) => !contents.includes(term))
-  if (missing.length) {
-    throw new Error(`${migration.file} is missing required safeguards: ${missing.join(', ')}`)
-  }
+  if (missing.length) throw new Error(`${migration.file} is missing required safeguards: ${missing.join(', ')}`)
+  const present = (migration.forbidden || []).filter((term) => contents.includes(term))
+  if (present.length) throw new Error(`${migration.file} contains forbidden statements: ${present.join(', ')}`)
   console.log(`verified ${migration.file}`)
 }

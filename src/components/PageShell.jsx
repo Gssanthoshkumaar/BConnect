@@ -1,206 +1,258 @@
-import { useContext, useState, useEffect, useRef } from 'react'
-import { Link, useLocation } from 'react-router-dom'
+/**
+ * B Connect — blood donation coordination for India.
+ * Author: mukikabi2003b · flashbytes.dev
+ */
+import { useContext, useEffect, useRef, useState } from 'react'
+import { Link, NavLink, useLocation } from 'react-router-dom'
 import { AuthContext } from '../lib/auth'
-import { Bell, Home, HeartPulse, MapPin, User, Smartphone, Monitor, Sparkles, PlusCircle } from 'lucide-react'
+import { Bell, ChevronDown, Home, LayoutDashboard, LifeBuoy, LogOut, MapPin, Phone, PlusCircle, Search, Settings, User } from 'lucide-react'
 import BrandLogo from './BrandLogo'
 import ConnectionStatus from './ConnectionStatus.jsx'
 
-export default function PageShell({ children }) {
-  const { user, profile, signOut, locationInfo, setLocationInfo, setLocationPreference, notifications, language, setLanguage } = useContext(AuthContext)
-  const unreadCount = notifications ? notifications.filter(n => n.status === 'unread').length : 0
-  const [showTempBadge, setShowTempBadge] = useState(false)
-  const prevCountRef = useRef(unreadCount)
+// Kept deliberately short: requests live in the Dashboard, help lives in the
+// account menu / Settings, and partner links live in the footer.
+const primaryLinks = [
+  { to: '/', label: 'Home', end: true },
+  { to: '/find-blood', label: 'Find blood' },
+  { to: '/request-blood', label: 'Request blood' },
+]
+const memberLinks = [
+  { to: '/dashboard', label: 'Dashboard' },
+]
 
+const mobileNavItems = [
+  { label: 'Home', path: '/', icon: Home },
+  { label: 'Find blood', path: '/find-blood', icon: Search },
+  { label: 'Request', path: '/request-blood', icon: PlusCircle, isEmergency: true },
+  { label: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
+  { label: 'Account', path: '/profile', icon: User },
+]
+
+const navLinkClass = ({ isActive }) =>
+  `relative inline-flex h-11 items-center whitespace-nowrap px-1 text-sm transition ${isActive
+    ? 'font-semibold text-slate-900 after:absolute after:inset-x-0 after:bottom-0 after:h-[3px] after:rounded-t after:bg-red-400'
+    : 'font-medium text-slate-600 hover:text-slate-900'}`
+
+function useDismiss(open, setOpen, ref) {
   useEffect(() => {
-    if (unreadCount > prevCountRef.current) {
-      setShowTempBadge(true)
-      const timer = setTimeout(() => {
-        setShowTempBadge(false)
-      }, 8000)
-      return () => clearTimeout(timer)
+    if (!open) return undefined
+    const close = (event) => {
+      if (event.type === 'keydown' && event.key !== 'Escape') return
+      if (event.type === 'mousedown' && ref.current?.contains(event.target)) return
+      setOpen(false)
     }
-    prevCountRef.current = unreadCount
-  }, [unreadCount])
+    document.addEventListener('mousedown', close)
+    document.addEventListener('keydown', close)
+    return () => {
+      document.removeEventListener('mousedown', close)
+      document.removeEventListener('keydown', close)
+    }
+  }, [open, setOpen, ref])
+}
 
+export default function PageShell({ children }) {
+  const { user, profile, signOut, locationInfo, openLocationModal, disableLocation, notifications } = useContext(AuthContext)
+  const signedIn = Boolean(user || profile)
+  const unreadCount = notifications ? notifications.filter((n) => n.status === 'unread').length : 0
   const location = useLocation()
   const [showLocationMenu, setShowLocationMenu] = useState(false)
-  const [perspective, setPerspective] = useState(() => {
-    if (typeof window === 'undefined') return 'auto'
-    return window.localStorage.getItem('bconnect-perspective') || 'auto'
-  })
+  const [showAccountMenu, setShowAccountMenu] = useState(false)
+  const locationRef = useRef(null)
+  const accountRef = useRef(null)
+  useDismiss(showLocationMenu, setShowLocationMenu, locationRef)
+  useDismiss(showAccountMenu, setShowAccountMenu, accountRef)
 
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem('bconnect-perspective', perspective)
-    }
-  }, [perspective])
+    setShowAccountMenu(false)
+    setShowLocationMenu(false)
+  }, [location.pathname])
 
-  const mobileNavItems = [
-    { label: 'Home', path: '/', icon: Home },
-    { label: 'Find Blood', path: '/find-blood', icon: MapPin },
-    { label: 'Request', path: '/request-blood', icon: PlusCircle, isEmergency: true },
-    { label: 'Donors', path: '/donors', icon: HeartPulse },
-    { label: 'Profile', path: '/profile', icon: User },
-  ]
+  const navLinks = [...primaryLinks, ...(signedIn ? memberLinks : [])]
+  const initial = profile?.full_name?.charAt(0)?.toUpperCase() || 'U'
 
-  const isMobileFrame = perspective === 'mobile'
-  const isForceDesktop = perspective === 'desktop'
-
-  const mainContent = (
-    <div className={`min-h-screen bg-slate-50 text-slate-900 ${isMobileFrame ? 'pb-24' : 'pb-20 md:pb-8'}`}>
+  return (
+    <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900">
+      <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[90] focus:rounded-lg focus:bg-white focus:px-4 focus:py-2 focus:text-sm focus:font-bold focus:text-red-700 focus:shadow-lg">
+        Skip to main content
+      </a>
       <ConnectionStatus />
-      <div className="max-w-[1500px] mx-auto px-3 sm:px-6 lg:px-8 py-3 sm:py-4">
-        {/* Header */}
-        <header className="flex flex-col gap-4 border-b border-slate-200/80 pb-4">
-          <div className="flex items-start justify-between">
-            {/* Brand Logo & Subtitle */}
-            <div className="flex items-center gap-3">
-              <BrandLogo size={42} className="shrink-0" showText={false} />
-              <div>
-                <h1 className="text-xl sm:text-2xl font-black tracking-wider text-slate-900">
-                  <span className="text-red-600">B</span> CONNECT
-                </h1>
-                <p className="text-[9px] sm:text-[10px] font-bold tracking-widest text-slate-500 uppercase mt-0.5">
-                  Connect • Donate • Save Lives
-                </p>
+
+      <header className="sticky top-0 z-40 border-b border-slate-200 bg-white">
+        <div className="mx-auto flex h-16 max-w-site items-center gap-3 px-4 sm:px-6">
+          <Link to="/" className="flex shrink-0 items-center gap-2.5 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400">
+            <BrandLogo size={36} showText={false} decorative />
+            <span className="leading-tight">
+              <span className="block text-lg font-extrabold tracking-tight text-slate-900"><span className="text-red-600">B</span> Connect</span>
+              <span className="hidden text-[11px] font-medium text-slate-600 sm:block">Blood donation, coordinated</span>
+            </span>
+          </Link>
+
+          <div className="relative ml-1 sm:ml-4" ref={locationRef}>
+            <button
+              type="button"
+              data-location-trigger
+              aria-expanded={showLocationMenu}
+              aria-controls="location-menu"
+              onClick={() => setShowLocationMenu((current) => !current)}
+              className="inline-flex h-10 min-w-10 items-center justify-center gap-1.5 rounded-lg px-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+            >
+              <MapPin size={18} className="text-red-400" aria-hidden="true" />
+              {/* Icon-only on phones so the header fits a 360px screen. */}
+              <span className="sr-only sm:not-sr-only sm:max-w-[10rem] sm:truncate"><span className="sr-only">City: </span>{locationInfo?.city || 'Select city'}</span>
+              <ChevronDown size={14} className="hidden text-slate-500 sm:block" aria-hidden="true" />
+            </button>
+            {showLocationMenu && (
+              <div id="location-menu" className="absolute left-0 z-50 mt-2 w-[min(18rem,calc(100vw-2rem))] rounded-xl border border-slate-200 bg-white p-4 shadow-lift">
+                <p className="text-sm font-semibold text-slate-900">Your city</p>
+                <p className="mt-1 text-xs leading-5 text-slate-600">Used to show nearby donors first. Only the city name is kept, on this device.</p>
+                <button
+                  type="button"
+                  onClick={() => { setShowLocationMenu(false); openLocationModal() }}
+                  className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-red-600 px-3 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700"
+                >
+                  <MapPin size={15} aria-hidden="true" /> {locationInfo?.city ? 'Update my city' : 'Detect my city'}
+                </button>
+                {locationInfo?.city ? (
+                  <button
+                    type="button"
+                    onClick={() => { disableLocation(); setShowLocationMenu(false) }}
+                    className="mt-2 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+                  >
+                    Forget my city
+                  </button>
+                ) : null}
               </div>
-            </div>
+            )}
+          </div>
 
-            {/* Quick Actions: Bell with centered count badge & Profile Avatar */}
-            <div className="flex items-center gap-3 sm:gap-4 mt-1">
-              <Link to="/notifications" aria-label={`Notifications${unreadCount ? `, ${unreadCount} unread` : ''}`} className="relative flex flex-col items-center">
-                <div className="p-2 text-slate-700 hover:text-red-655 hover:bg-slate-100 rounded-full transition">
-                  <Bell size={24} className="stroke-[2.2]" />
-                </div>
-                {showTempBadge && unreadCount > 0 && (
-                  <span className="absolute bottom-[-10px] bg-red-600 text-white text-[9px] font-black px-1.5 py-0.5 rounded-md min-w-[20px] text-center border border-white shadow-xs animate-bounce">
-                    {unreadCount}
-                  </span>
-                )}
-              </Link>
+          <div className="ml-auto flex items-center gap-1.5 sm:gap-3">
+            <Link to="/request-blood" className="hidden items-center gap-2 rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-red-700 md:inline-flex">
+              <PlusCircle size={16} aria-hidden="true" /> Request blood
+            </Link>
 
-              {user ? (
-                <div className="flex items-center gap-2 sm:gap-3">
-                  <Link to="/profile" className="flex h-10 w-10 items-center justify-center rounded-full bg-red-600 text-sm font-extrabold text-white shadow-sm hover:bg-red-750 transition">
-                    {profile?.full_name?.charAt(0) || 'U'}
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={signOut}
-                    className="hidden sm:inline-flex rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 transition"
-                  >
-                    Logout
-                  </button>
-                </div>
-              ) : (
-                <Link to="/login" className="rounded-full bg-red-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-red-700 transition">
-                  Login
+            {signedIn ? (
+              <>
+                <Link
+                  to="/notifications"
+                  aria-label={`Notifications${unreadCount ? `, ${unreadCount} unread` : ''}`}
+                  className="relative inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-700 transition hover:bg-slate-50 hover:text-slate-900"
+                >
+                  <Bell size={21} aria-hidden="true" />
+                  {unreadCount > 0 && (
+                    <span aria-hidden="true" className="absolute right-0.5 top-0.5 min-w-[18px] rounded-full border-2 border-white bg-red-600 px-1 text-center text-[10px] font-bold leading-[14px] text-white">
+                      {unreadCount > 99 ? '99+' : unreadCount}
+                    </span>
+                  )}
                 </Link>
-              )}
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            {/* Location Pill */}
-            <div className="relative inline-block self-start">
-              <button
-                type="button"
-                onClick={() => setShowLocationMenu((current) => !current)}
-                className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-bold text-slate-700 shadow-sm transition hover:bg-slate-50"
-              >
-                <MapPin size={13} className="text-red-600" />
-                {locationInfo?.city ? locationInfo.city : 'Location'}
-              </button>
-              {showLocationMenu && (
-                <div className="absolute left-0 z-50 mt-2 w-56 rounded-2xl border border-slate-200 bg-white p-3 shadow-xl">
-                  <p className="text-xs font-semibold uppercase tracking-[0.24em] text-slate-400">Location Privacy</p>
-                  <p className="mt-2 text-xs text-slate-600">Your exact location is private and is never shared publicly.</p>
+                <div className="relative" ref={accountRef}>
                   <button
                     type="button"
-                    onClick={() => {
-                      setLocationPreference('denied')
-                      if (typeof window !== 'undefined') window.localStorage.setItem('bconnect-location-preference', 'denied')
-                      setLocationInfo(null)
-                      setShowLocationMenu(false)
-                    }}
-                    className="mt-3 w-full rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                    aria-haspopup="menu"
+                    aria-expanded={showAccountMenu}
+                    onClick={() => setShowAccountMenu((current) => !current)}
+                    className="inline-flex h-10 items-center gap-1.5 rounded-lg pl-1 pr-2 transition hover:bg-slate-50"
                   >
-                    Disable location
+                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-red-600 text-sm font-bold text-white" aria-hidden="true">{initial}</span>
+                    <span className="sr-only">Account menu</span>
+                    <ChevronDown size={14} className="hidden text-slate-500 sm:block" aria-hidden="true" />
                   </button>
+                  {showAccountMenu && (
+                    <div role="menu" className="absolute right-0 z-50 mt-2 w-60 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-lift">
+                      <div className="border-b border-slate-100 px-4 py-3">
+                        <p className="truncate text-sm font-semibold text-slate-900">{profile?.full_name || 'Your account'}</p>
+                        {profile?.email ? <p className="truncate text-xs text-slate-600">{profile.email}</p> : null}
+                      </div>
+                      {/* Dashboard is in the main navigation and notifications are on the bell. */}
+                      <MenuLink to="/profile" icon={User}>Profile &amp; availability</MenuLink>
+                      <MenuLink to="/settings" icon={Settings}>Settings</MenuLink>
+                      <MenuLink to="/settings#help" icon={LifeBuoy}>Help &amp; safety</MenuLink>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => { setShowAccountMenu(false); signOut().catch((error) => console.warn('Sign-out failed:', error)) }}
+                        className="flex w-full items-center gap-3 border-t border-slate-100 px-4 py-2.5 text-left text-sm font-medium text-red-700 hover:bg-red-50"
+                      >
+                        <LogOut size={16} aria-hidden="true" /> Log out
+                      </button>
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
-
-            <label className="inline-flex items-center gap-2 self-start text-xs font-semibold text-slate-600">Language
-              <select value={language} onChange={(event) => setLanguage(event.target.value)} className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-red-200">
-                <option value="en">English</option>
-                <option value="ta">தமிழ்</option>
-              </select>
-            </label>
-
-            {/* Navigation links for Desktop */}
-            <nav className={`hidden ${isForceDesktop ? 'flex' : 'md:flex'} items-center gap-5 text-xs sm:text-sm font-bold text-slate-600`}>
-              <Link to="/" className={location.pathname === '/' ? 'text-red-650 font-bold' : 'hover:text-red-650 transition'}>Home</Link>
-              <Link to="/find-blood" className={location.pathname === '/find-blood' ? 'text-red-650 font-bold' : 'hover:text-red-650 transition'}>Find Blood</Link>
-              <Link to="/request-blood" className={location.pathname === '/request-blood' ? 'text-red-650 font-bold' : 'hover:text-red-650 transition'}>Request Blood</Link>
-              <Link to="/donors" className={location.pathname === '/donors' ? 'text-red-650 font-bold' : 'hover:text-red-650 transition'}>Donors</Link>
-              <Link to="/dashboard" className={location.pathname === '/dashboard' ? 'text-red-650 font-bold' : 'hover:text-red-650 transition'}>Dashboard</Link>
-              <Link to="/coordinator" className={location.pathname === '/coordinator' ? 'text-red-650 font-bold' : 'hover:text-red-650 transition'}>Coordinator</Link>
-            </nav>
+              </>
+            ) : (
+              <Link to="/login" className="rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-red-700">
+                Sign in
+              </Link>
+            )}
           </div>
-        </header>
-
-        {/* Content Layout */}
-        <div className={`mt-5 grid gap-5 ${isForceDesktop ? 'lg:grid-cols-[280px_1fr]' : isMobileFrame ? 'grid-cols-1' : 'lg:grid-cols-[280px_1fr]'}`}>
-          {/* Sidebar Navigation for Desktop */}
-          <aside className={`space-y-4 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm ${isMobileFrame ? 'hidden' : 'hidden lg:block'}`}>
-            <div className="space-y-2.5">
-              <p className="text-xs font-bold uppercase tracking-[0.24em] text-slate-400">Quick Actions</p>
-              <Link to="/request-blood" className="block w-full rounded-2xl bg-red-600 px-4 py-3 text-center text-xs font-bold text-white shadow-sm transition hover:bg-red-700">
-                🚨 Create Emergency Request
-              </Link>
-              <Link to="/donors" className="block w-full rounded-2xl border border-red-100 bg-red-50/50 px-4 py-2.5 text-center text-xs font-semibold text-red-600 transition hover:bg-red-50">
-                View Nearby Donors
-              </Link>
-            </div>
-
-            <div className="rounded-2xl border border-slate-100 bg-slate-50/80 p-3.5 space-y-1.5">
-              <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-slate-400">Emergency Helpline</p>
-              <p className="text-xs text-slate-600 leading-relaxed">For life-threatening medical emergencies, please call local ambulance services immediately.</p>
-            </div>
-          </aside>
-
-          {/* Main View Area */}
-          <main className="space-y-6 min-w-0">{children}</main>
         </div>
-        <footer className="mt-8 flex flex-wrap gap-x-4 gap-y-2 border-t border-slate-200 pt-5 text-xs font-semibold text-slate-500"><Link to="/safety" className="hover:text-red-600">Emergency guidance</Link><Link to="/privacy" className="hover:text-red-600">Privacy</Link><Link to="/terms" className="hover:text-red-600">Pilot terms</Link><Link to="/partner-apply" className="hover:text-red-600">Partner application</Link></footer>
+
+        <nav aria-label="Main" className="hidden border-t border-slate-200 bg-slate-50 md:block">
+          <div className="mx-auto flex max-w-site items-center gap-7 overflow-x-auto px-6">
+            {navLinks.map((link) => (
+              <NavLink key={link.to} to={link.to} end={link.end} className={navLinkClass}>{link.label}</NavLink>
+            ))}
+          </div>
+        </nav>
+      </header>
+
+      <div className="bg-strip text-white">
+        <div className="mx-auto flex max-w-site flex-wrap items-center justify-center gap-x-4 gap-y-1 px-4 py-2 text-xs sm:justify-between sm:px-6 sm:text-sm">
+          <p className="font-medium">Medical emergency? Don&apos;t wait for this site.</p>
+          <p className="flex items-center gap-4">
+            <a href="tel:112" className="inline-flex items-center gap-1.5 font-semibold underline-offset-4 hover:underline"><Phone size={14} aria-hidden="true" /> Emergency 112</a>
+            <a href="tel:108" className="inline-flex items-center gap-1.5 font-semibold underline-offset-4 hover:underline"><Phone size={14} aria-hidden="true" /> Ambulance 108</a>
+          </p>
+        </div>
       </div>
 
-      {/* Touch Mobile App Bottom Navigation Bar */}
-      <nav className={`fixed bottom-0 left-0 right-0 z-50 border-t border-slate-200 bg-white/95 backdrop-blur-md px-2 py-2 pb-safe shadow-[0_-10px_25px_-5px_rgba(0,0,0,0.08)] ${isForceDesktop ? 'hidden' : 'block md:hidden'}`}>
-        <div className="flex items-center justify-around max-w-md mx-auto">
+      <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-site flex-1 space-y-6 px-4 pb-28 pt-6 focus:outline-none sm:px-6 md:pb-12">
+        {children}
+      </main>
+
+      {/* Compact footer: the main pages are already in the header, so only
+          help, partner and policy links live here. */}
+      <footer className="bg-footer pb-20 text-footer-text md:pb-0">
+        <div className="mx-auto flex max-w-site flex-col items-center gap-2 px-4 py-4 text-center text-xs sm:px-6 sm:text-sm md:flex-row md:justify-between md:py-5 md:text-left">
+          <p>
+            <span className="font-extrabold text-white"><span className="text-red-300">B</span> Connect</span>
+            <span className="mx-2" aria-hidden="true">·</span>
+            Not an emergency service. Call <a href="tel:112" className="font-semibold text-white hover:underline">112</a> in an emergency.
+          </p>
+          <nav aria-label="Footer">
+            <ul className="flex flex-wrap justify-center gap-x-4 gap-y-0 sm:gap-x-5">
+              {[['/safety', 'Help & safety'], ['/partner-apply', 'Become a partner'], ['/coordinator', 'For hospitals'], ['/privacy', 'Privacy'], ['/terms', 'Terms']].map(([to, label]) => (
+                <li key={to}><Link to={to} className="inline-block py-1 transition hover:text-white">{label}</Link></li>
+              ))}
+            </ul>
+          </nav>
+        </div>
+      </footer>
+
+      <nav aria-label="Mobile" className="pb-safe fixed bottom-0 left-0 right-0 z-50 border-t border-slate-200 bg-white px-1 pt-1.5 shadow-[0_-4px_16px_rgba(0,0,0,0.06)] md:hidden">
+        <div className="mx-auto flex max-w-md items-end justify-around">
           {mobileNavItems.map((item) => {
             const Icon = item.icon
-            const active = location.pathname === item.path
+            const path = (item.path === '/profile' || item.path === '/dashboard') && !signedIn ? '/login' : item.path
+            const active = item.path === '/' ? location.pathname === '/' : location.pathname.startsWith(item.path)
             if (item.isEmergency) {
               return (
-                <Link key={item.path} to={item.path} className="flex flex-col items-center -mt-5">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-red-600 text-white shadow-lg ring-4 ring-white transition hover:scale-105 active:scale-95">
+                <Link key={item.path} to={path} aria-current={active ? 'page' : undefined} className="-mt-4 flex min-w-[64px] flex-col items-center">
+                  <span className="flex h-12 w-12 items-center justify-center rounded-full bg-red-600 text-white shadow-lift ring-4 ring-white" aria-hidden="true">
                     <PlusCircle size={24} />
-                  </div>
-                  <span className="mt-1 text-[10px] font-bold text-red-600">Request</span>
+                  </span>
+                  <span className="mt-1 text-[11px] font-semibold text-red-700">{item.label}</span>
                 </Link>
               )
             }
-
             return (
               <Link
                 key={item.path}
-                to={item.path}
-                className={`flex flex-col items-center py-1 px-2 rounded-xl transition ${active ? 'text-red-600 font-semibold' : 'text-slate-500 hover:text-slate-900'}`}
+                to={path}
+                aria-current={active ? 'page' : undefined}
+                className={`flex min-h-[52px] min-w-[64px] flex-col items-center justify-center rounded-lg px-2 ${active ? 'text-red-700' : 'text-slate-600'}`}
               >
-                <Icon size={20} className={active ? 'text-red-600' : ''} />
-                <span className="mt-1 text-[10px] tracking-tight">{item.label}</span>
+                <Icon size={21} aria-hidden="true" />
+                <span className={`mt-1 text-[11px] ${active ? 'font-semibold' : 'font-medium'}`}>{item.path === '/profile' && !signedIn ? 'Sign in' : item.label}</span>
               </Link>
             )
           })}
@@ -208,33 +260,14 @@ export default function PageShell({ children }) {
       </nav>
     </div>
   )
+}
 
-  // If perspective === 'mobile', wrap in smartphone device mockup frame on larger screens
-  if (isMobileFrame) {
-    return (
-      <div className="min-h-screen bg-slate-900 py-6 px-2 flex flex-col items-center justify-center">
-        {/* Device Mode Status Bar Header */}
-        <div className="mb-4 text-center">
-          <span className="inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-1.5 text-xs font-medium text-white backdrop-blur-sm">
-            <Smartphone size={14} className="text-red-400" />
-            <span>Mobile App View Perspective Simulated</span>
-            <button type="button" onClick={() => setPerspective('auto')} className="ml-2 underline hover:text-red-300">
-              Exit
-            </button>
-          </span>
-        </div>
-
-        {/* Smartphone Frame */}
-        <div className="mobile-device-frame w-full">
-          {/* Simulated Notch */}
-          <div className="absolute top-0 left-1/2 z-50 -translate-x-1/2 h-5 w-32 rounded-b-2xl bg-slate-900 flex items-center justify-center">
-            <div className="h-2 w-12 rounded-full bg-slate-800" />
-          </div>
-          <div className="pt-5">{mainContent}</div>
-        </div>
-      </div>
-    )
-  }
-
-  return mainContent
+function MenuLink(props) {
+  const { to, children } = props
+  const Icon = props.icon
+  return (
+    <Link role="menuitem" to={to} className="flex items-center gap-3 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50">
+      <Icon size={16} className="text-slate-500" aria-hidden="true" /> {children}
+    </Link>
+  )
 }

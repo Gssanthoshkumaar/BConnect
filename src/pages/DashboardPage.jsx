@@ -1,71 +1,122 @@
-import { useContext, useEffect, useState } from 'react'
+import { useContext } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertCircle, HeartPulse } from 'lucide-react'
+import { AlertCircle, Bell, Droplet, HeartPulse, Search, ShieldCheck, User } from 'lucide-react'
 import { AuthContext } from '../lib/auth'
-import { isSupabaseConfigured, supabase } from '../lib/supabaseClient'
 import RequestTimeline from '../components/RequestTimeline.jsx'
+import { formatDateTime, requestDeadline } from '../lib/utils'
 
 export default function DashboardPage() {
-  const { profile } = useContext(AuthContext)
-  const [requests, setRequests] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-
-  useEffect(() => {
-    const loadRequests = async () => {
-      if (!profile?.id || !isSupabaseConfigured) {
-        setLoading(false)
-        return
-      }
-
-      setLoading(true)
-      setError('')
-      const { data, error: queryError } = await supabase
-        .from('blood_requests')
-        .select('id, blood_group, units, hospital_name, city, emergency_level, status, created_at')
-        .eq('requester_id', profile.id)
-        .order('created_at', { ascending: false })
-        .limit(5)
-
-      if (queryError) setError('Your pilot requests could not be loaded. Check your connection and try again.')
-      else setRequests(data || [])
-      setLoading(false)
-    }
-
-    loadRequests()
-  }, [profile?.id])
+  const { profile, requests, notifications, dataStatus, refreshData } = useContext(AuthContext)
+  const status = dataStatus.requests
+  const unread = notifications.filter((n) => n.status === 'unread').length
+  const openRequests = requests.filter((r) => !['FULFILLED', 'CANCELLED'].includes(r.status)).length
+  const firstName = profile?.full_name?.split(' ')[0]
+  const isAvailable = profile?.availability === 'Available'
 
   return (
-    <div className="space-y-6 sm:space-y-8">
-      <section className="rounded-3xl border border-red-100 bg-gradient-to-br from-red-600 to-rose-500 p-6 text-white shadow-sm sm:p-8">
-        <p className="text-xs font-bold uppercase tracking-[0.28em] text-red-100">Verified-partner pilot</p>
-        <h1 className="mt-2 text-2xl font-extrabold sm:text-3xl">Hello, {profile?.full_name || 'there'}</h1>
-        <p className="mt-3 max-w-2xl text-sm leading-6 text-red-50">Requests are reviewed by the verified hospital or blood-bank partner. Direct donor contact remains private until the coordinator approves a match.</p>
-        <div className="mt-5 flex flex-wrap gap-3">
-          <Link to="/request-blood" className="rounded-full bg-white px-5 py-2.5 text-sm font-bold text-red-700 shadow-sm hover:bg-red-50">Create a request</Link>
-          <Link to="/safety" className="rounded-full border border-white/60 px-5 py-2.5 text-sm font-bold text-white hover:bg-white/10">Emergency guidance</Link>
+    <div className="space-y-6">
+      <section className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+        <div>
+          <p className="text-sm font-medium text-slate-600">Welcome back</p>
+          <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">Hello{firstName ? `, ${firstName}` : ''}</h1>
         </div>
+        <Link to="/request-blood" className="hidden items-center justify-center gap-2 rounded-lg bg-red-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-red-700 sm:inline-flex">
+          <Droplet size={16} aria-hidden="true" /> New blood request
+        </Link>
       </section>
 
-      <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-        <div className="flex items-start justify-between gap-4 border-b border-slate-100 pb-4">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-[0.24em] text-red-600">Live request status</p>
-            <h2 className="mt-1 text-xl font-bold text-slate-900">Your pilot requests</h2>
+      <section aria-label="Quick actions" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Tile to="/request-blood" icon={Droplet} label="Request blood" detail="Send to a verified hospital" accent />
+        <Tile to="/find-blood" icon={Search} label="Find donors" detail="Search by blood group" />
+        <Tile to="/notifications" icon={Bell} label="Alerts" detail={unread ? `${unread} unread` : 'All caught up'} badge={unread} />
+        <Tile to="/profile" icon={User} label="Profile" detail={isAvailable ? 'Listed as donor' : 'Not listed as donor'} />
+      </section>
+
+      <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
+        <section id="requests" className="scroll-mt-32 rounded-2xl border border-slate-200 bg-white p-5 shadow-card sm:p-6">
+          <div className="flex items-center justify-between gap-4 border-b border-slate-100 pb-4">
+            <h2 className="text-lg font-bold text-slate-900">My requests</h2>
+            {requests.length > 0 ? <span className="text-sm text-slate-600">{openRequests} in progress · {requests.length} total</span> : null}
           </div>
-          <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-700">{requests.length} visible</span>
-        </div>
 
-        {loading ? <p role="status" className="py-8 text-sm text-slate-600">Loading your requests…</p> : null}
-        {error ? <p role="alert" className="mt-4 flex gap-2 rounded-2xl bg-red-50 p-4 text-sm text-red-800"><AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />{error}</p> : null}
-        {!loading && !error && requests.length === 0 ? <div className="py-10 text-center"><HeartPulse className="mx-auto h-8 w-8 text-slate-300" /><p className="mt-3 font-semibold text-slate-900">No pilot requests yet</p><p className="mt-1 text-sm text-slate-600">Create a consent-backed request for the verified partner to review.</p></div> : null}
-        {!loading && !error && requests.length ? <div className="mt-5 space-y-4">{requests.map((request) => <article key={request.id} className="rounded-2xl bg-slate-50 p-5"><div className="flex flex-col justify-between gap-2 sm:flex-row"><div><h3 className="font-bold text-slate-900">{request.blood_group} · {request.units} unit{request.units === 1 ? '' : 's'}</h3><p className="mt-1 text-sm text-slate-600">{request.hospital_name}, {request.city}</p></div><span className="self-start rounded-full bg-red-100 px-3 py-1 text-xs font-bold text-red-700">{request.emergency_level}</span></div><div className="mt-4"><RequestTimeline status={request.status} /></div></article>)}</div> : null}
-      </section>
+          {status.loading ? <p role="status" className="py-8 text-sm text-slate-600">Loading your requests…</p> : null}
+          {status.error ? (
+            <div role="alert" className="mt-4 flex flex-col gap-3 rounded-xl bg-red-50 p-4 text-sm text-red-800 sm:flex-row sm:items-center sm:justify-between">
+              <p className="flex gap-2"><AlertCircle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />{status.error} Check your connection and try again.</p>
+              <button type="button" onClick={() => refreshData()} className="self-start rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700">Retry</button>
+            </div>
+          ) : null}
+          {!status.loading && !status.error && requests.length === 0 ? (
+            <div className="py-10 text-center">
+              <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-slate-50 text-slate-500" aria-hidden="true"><HeartPulse size={24} /></span>
+              <p className="mt-3 font-semibold text-slate-900">No requests yet</p>
+              <p className="mt-1 text-sm text-slate-600">When you request blood, you can follow every step here.</p>
+              <Link to="/request-blood" className="mt-4 inline-flex rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50">Create a request</Link>
+            </div>
+          ) : null}
+          {!status.error && requests.length ? (
+            <ul className="mt-4 space-y-3">
+              {requests.map((request) => (
+                <li key={request.id}>
+                  <Link to={`/request/${request.id}`} className="block rounded-xl border border-slate-200 p-4 transition hover:border-red-200 hover:bg-red-50/30">
+                    <div className="flex flex-col justify-between gap-2 sm:flex-row">
+                      <div>
+                        <h3 className="font-semibold text-slate-900">{request.blood_group} · {request.units} unit{request.units === 1 ? '' : 's'}</h3>
+                        <p className="mt-0.5 text-sm text-slate-600">{request.hospital_name}, {request.city}</p>
+                        <p className="mt-0.5 text-xs text-slate-600">
+                          Submitted {formatDateTime(request.created_at)}{requestDeadline(request) ? ` · Required by ${requestDeadline(request)}` : ''}
+                        </p>
+                      </div>
+                      <span className="self-start rounded-md bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-800">{request.emergency_level}</span>
+                    </div>
+                    <div className="mt-3"><RequestTimeline status={request.status} /></div>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </section>
 
-      <section className="rounded-3xl border border-amber-200 bg-amber-50 p-6 text-amber-950">
-        <h2 className="text-lg font-bold">Need urgent medical help?</h2>
-        <p className="mt-2 text-sm leading-6">B Connect is not an emergency dispatch service. Contact the treating hospital or local emergency service immediately; the partner will use its named escalation path for submitted requests.</p>
-      </section>
+        <aside className="space-y-6">
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-card">
+            <h2 className="text-base font-bold text-slate-900">Donor status</h2>
+            <div className="mt-3 flex items-center gap-3">
+              <span className={`flex h-12 w-12 items-center justify-center rounded-xl text-base font-bold ${profile?.blood_group ? 'bg-red-50 text-red-700' : 'bg-slate-100 text-slate-600'}`} aria-hidden="true">
+                {profile?.blood_group || '?'}
+              </span>
+              <div className="text-sm">
+                <p className="font-semibold text-slate-900">{isAvailable ? 'Listed as available' : 'Not listed'}</p>
+                <p className="text-slate-600">{isAvailable ? 'Hospitals can find you in the directory.' : 'You are hidden from the directory.'}</p>
+              </div>
+            </div>
+            <Link to="/profile" className="mt-4 inline-flex w-full items-center justify-center rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50">
+              {isAvailable ? 'Manage availability' : 'List me as a donor'}
+            </Link>
+          </section>
+
+          <section className="rounded-2xl bg-strip p-5 text-white">
+            <h2 className="flex items-center gap-2 text-base font-bold"><ShieldCheck size={18} aria-hidden="true" /> Urgent medical help?</h2>
+            <p className="mt-2 text-sm leading-6 text-slate-200">B Connect is not an emergency service. Call <a href="tel:112" className="font-semibold text-white underline">112</a> or <a href="tel:108" className="font-semibold text-white underline">108</a>, or go to the nearest hospital.</p>
+          </section>
+        </aside>
+      </div>
     </div>
+  )
+}
+
+function Tile(props) {
+  const { to, label, detail, accent, badge } = props
+  const Icon = props.icon
+  return (
+    <Link to={to} className={`relative flex flex-col gap-3 rounded-2xl border p-4 shadow-card transition hover:-translate-y-0.5 hover:shadow-lift sm:p-5 ${accent ? 'border-red-200 bg-red-50/60' : 'border-slate-200 bg-white'}`}>
+      <span className={`flex h-10 w-10 items-center justify-center rounded-lg ${accent ? 'bg-red-600 text-white' : 'bg-red-50 text-red-700'}`} aria-hidden="true">
+        <Icon size={20} />
+      </span>
+      <span>
+        <span className="block text-sm font-semibold text-slate-900 sm:text-base">{label}</span>
+        <span className="mt-0.5 block text-xs text-slate-600 sm:text-sm">{detail}</span>
+      </span>
+      {badge ? <span aria-hidden="true" className="absolute right-3 top-3 min-w-[22px] rounded-full bg-red-600 px-1.5 text-center text-xs font-bold leading-[22px] text-white">{badge}</span> : null}
+    </Link>
   )
 }

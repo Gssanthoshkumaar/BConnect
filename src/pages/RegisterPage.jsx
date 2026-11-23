@@ -1,455 +1,367 @@
-import { useContext, useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { AuthContext } from '../lib/auth'
 import { isSupabaseConfigured, supabase } from '../lib/supabaseClient'
-import { countries, locationData } from '../data/locationData'
-import { fetchReverseGeocode } from '../lib/utils'
-import Toast from '../components/Toast'
-import BrandLogo from '../components/BrandLogo'
-import { CheckCircle2, ChevronRight, ShieldCheck, HeartPulse, Shield, MapPin, UploadCloud, Users, HelpCircle, Droplet } from 'lucide-react'
+import { citiesFor, countries, statesFor } from '../lib/locationData'
+import { BLOOD_GROUPS, friendlyError, locateCity } from '../lib/utils'
+import { normalisePhone, validateRegistrationStep } from '../lib/validation'
+import AuthCard from '../components/AuthCard'
+import { Field, SelectField } from '../components/AuthFields'
+import GoogleButton from '../components/GoogleButton'
+import { ArrowLeft, MapPin } from 'lucide-react'
 
 const initialForm = {
   fullName: '', email: '', phone: '', password: '', confirmPassword: '',
-  dateOfBirth: '', gender: '',
-  bloodGroup: 'O+', rhFactor: '+', lastDonationDate: '', donationFrequency: '', healthStatus: '',
-  addressLine1: '', country: 'India', state: '', city: '', pincode: '',
-  occupation: '', emergencyContactName: '', emergencyContactPhone: '', donationReason: ''
+  dateOfBirth: '', bloodGroup: '',
+  country: 'India', state: '', city: '',
+  listInDirectory: false, acceptTerms: false,
+}
+
+const steps = [
+  { title: 'Create account', subtitle: 'Your name and how to sign in' },
+  { title: 'Donor details', subtitle: 'Your blood group helps coordinators find compatible donors' },
+  { title: 'Location', subtitle: 'Your city lets partners find donors near a hospital' },
+  { title: 'Review and consent', subtitle: 'Check your details before creating the account' },
+]
+const TOTAL_STEPS = steps.length
+
+// The field a step's validation message refers to, so it can be marked
+// aria-invalid and focused instead of only showing a message.
+function fieldForError(step, form, message) {
+  if (!message) return ''
+  if (step === 1) {
+    if (/name/i.test(message)) return 'fullName'
+    if (/email/i.test(message)) return 'email'
+    if (/phone/i.test(message)) return 'phone'
+    if (/do not match/i.test(message)) return 'confirmPassword'
+    return 'password'
+  }
+  if (step === 2) return /blood group/i.test(message) ? 'bloodGroup' : 'dateOfBirth'
+  if (step === 3) {
+    if (!form.country) return 'country'
+    if (!form.state?.trim() || form.state === 'Other') return 'state'
+    return 'city'
+  }
+  return 'acceptTerms'
+}
+
+function maxBirthDate() {
+  const now = new Date()
+  return `${now.getFullYear() - 18}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+}
+
+const noticeStyle = {
+  error: 'bg-red-50 font-medium text-red-800',
+  success: 'bg-emerald-50 text-emerald-900',
+  warning: 'bg-amber-50 text-amber-900',
+  info: 'bg-amber-50 text-amber-900',
 }
 
 export default function RegisterPage() {
-  const { setProfile, setGlobalLoading } = useContext(AuthContext)
+  const { setProfile, syncSession, session } = useContext(AuthContext)
   const navigate = useNavigate()
+  const location = useLocation()
   const [form, setForm] = useState(initialForm)
   const [step, setStep] = useState(1)
   const [loading, setLoading] = useState(false)
-  const [notice, setNotice] = useState({ type: 'info', message: '' })
+  const [submitted, setSubmitted] = useState(false)
+  const [invalidField, setInvalidField] = useState('')
+  const [locating, setLocating] = useState(false)
+  const [notice, setNotice] = useState(() => (isSupabaseConfigured
+    ? { type: 'info', message: '' }
+    : { type: 'warning', message: 'Preview mode: Supabase is not configured, so nothing is saved.' }))
+  const headingRef = useRef(null)
+  const redirectTimer = useRef(null)
+  const firstRender = useRef(true)
+
+  useEffect(() => () => clearTimeout(redirectTimer.current), [])
+
+  // Move focus to the step title when the step changes (not on first load).
+  useEffect(() => {
+    if (firstRender.current) { firstRender.current = false; return }
+    headingRef.current?.focus()
+  }, [step])
 
   useEffect(() => {
-    if (!isSupabaseConfigured) {
-      setNotice({ type: 'warning', message: 'Supabase is not configured yet. Registration will run in local preview mode.' })
-    }
-  }, [])
+    if (!invalidField) return
+    const el = document.getElementById(`reg-${invalidField}`) || document.getElementById(`reg-${invalidField}-select`)
+    el?.focus()
+  }, [invalidField, step])
 
-  const states = useMemo(() => Object.keys(locationData[form.country] || {}), [form.country])
-  const cities = useMemo(() => (form.country && form.state ? locationData[form.country][form.state] || [] : []), [form.country, form.state])
-  const showCustomStateInput = form.state === 'Other' || (form.state && !states.includes(form.state))
-  const showCustomCityInput = form.city === 'Other' || (form.city && !cities.includes(form.city))
+  // Someone already signed in has nothing to register; send them on, as the
+  // login page does.
+  useEffect(() => {
+    if (session && !loading) navigate('/dashboard', { replace: true })
+  }, [session, loading, navigate])
+
+  // Same state and city lists as the profile page.
+  const states = useMemo(() => statesFor(form.country), [form.country])
+  const cities = useMemo(() => citiesFor(form.country, form.state), [form.country, form.state])
+  const stateIsCustom = form.state === 'Other' || (form.state !== '' && !states.includes(form.state))
+  const cityIsCustom = form.city === 'Other' || (form.city !== '' && !cities.includes(form.city))
 
   const updateField = (e) => {
     const { name, value, type, checked } = e.target
+    if (name === invalidField) setInvalidField('')
     setForm((current) => ({ ...current, [name]: type === 'checkbox' ? checked : value }))
   }
 
-  const handleCountryChange = (e) => {
-    setForm((current) => ({ ...current, country: e.target.value, state: '', city: '' }))
-  }
-
-  const handleLocationPermission = () => {
-    if (!navigator.geolocation) {
-      setNotice({ type: 'warning', message: 'Location access is not available on this device.' })
-      return
+  const handleUseLocation = async () => {
+    setLocating(true)
+    try {
+      const geo = await locateCity()
+      setForm((current) => ({ ...current, country: geo.country || current.country, state: geo.state || '', city: geo.city }))
+      setNotice({ type: 'success', message: `Location set to ${geo.city}. Check the details below.` })
+    } catch (error) {
+      setNotice({ type: 'warning', message: error.message })
+    } finally {
+      setLocating(false)
     }
-    setGlobalLoading?.({ isVisible: true, message: 'Detecting your location...' })
-    navigator.geolocation.getCurrentPosition(
-      async (position) => {
-        try {
-          const lat = position.coords.latitude
-          const lon = position.coords.longitude
-          const geo = await fetchReverseGeocode(lat, lon)
-          
-          const road = geo.raw?.address?.road || geo.raw?.address?.suburb || geo.raw?.address?.neighbourhood || geo.raw?.address?.pedestrian || ''
-          
-          setForm(current => ({
-            ...current,
-            addressLine1: road,
-            country: geo.country || 'India',
-            state: geo.state || '',
-            city: geo.city || ''
-          }))
-          
-          setNotice({ type: 'success', message: `📍 Location set to ${geo.city || 'Unknown'}` })
-        } catch (err) {
-          console.warn('Geocoding failed:', err)
-          setNotice({ type: 'warning', message: 'Could not determine your city from coordinates.' })
-        } finally {
-          setGlobalLoading?.({ isVisible: false, message: '' })
-        }
-      },
-      () => {
-        setNotice({ type: 'warning', message: 'Location access was denied. You can select your city manually.' })
-        setGlobalLoading?.({ isVisible: false, message: '' })
-      },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
-    )
   }
 
-  const validateStep = () => {
+  const validateCurrent = () => {
+    const message = validateRegistrationStep(step, form)
+    setInvalidField(fieldForError(step, form, message))
+    if (message) {
+      setNotice({ type: 'error', message })
+      return false
+    }
     setNotice({ type: 'info', message: '' })
-    if (step === 1) {
-      if (!form.fullName.trim() || !form.email.trim() || !form.phone.trim() || !form.password) {
-        setNotice({ type: 'error', message: 'Please fill in all required fields.' }); return false
-      }
-      if (form.password !== form.confirmPassword) {
-        setNotice({ type: 'error', message: 'Passwords do not match.' }); return false
-      }
-    }
-    if (step === 3 && (!form.bloodGroup || !form.rhFactor)) {
-      setNotice({ type: 'error', message: 'Please select your blood group.' }); return false
-    }
-    if (step === 4 && (!form.country || !form.state || !form.city)) {
-      setNotice({ type: 'error', message: 'Please complete your location details.' }); return false
-    }
     return true
   }
 
-  const handleNext = () => {
-    if (validateStep()) setStep((s) => Math.min(s + 1, 6))
+  const handleNext = (event) => {
+    event?.preventDefault()
+    if (validateCurrent()) setStep((s) => Math.min(s + 1, TOTAL_STEPS))
   }
-  const handleBack = () => setStep((s) => Math.max(s - 1, 1))
 
-  const handleRegister = async () => {
-    if (!validateStep()) return
+  // "Back" goes to the previous step; on the first step it leaves the page
+  // (to the previous page in this site, or Home).
+  const handleBack = () => {
+    setNotice({ type: 'info', message: '' })
+    setInvalidField('')
+    if (step > 1) setStep((s) => s - 1)
+    else if (location.key !== 'default') navigate(-1)
+    else navigate('/')
+  }
+
+  const handleRegister = async (event) => {
+    event?.preventDefault()
+    // After a successful sign-up the form stays visible with the "check your
+    // email" notice; a second click must not call signUp again.
+    if (loading || submitted) return
+    for (let s = 1; s <= TOTAL_STEPS; s += 1) {
+      const message = validateRegistrationStep(s, form)
+      if (message) {
+        setStep(s)
+        setInvalidField(fieldForError(s, form, message))
+        setNotice({ type: 'error', message })
+        return
+      }
+    }
     setLoading(true)
-    setGlobalLoading?.({ isVisible: true, message: 'Creating your account...' })
 
-    const profilePayload = {
-      id: `demo-${Date.now()}`,
-      email: form.email.toLowerCase(),
-      full_name: form.fullName,
-      phone_number: form.phone,
-      blood_group: form.bloodGroup + form.rhFactor,
+    const metadata = {
+      full_name: form.fullName.trim(),
+      phone_number: normalisePhone(form.phone),
+      blood_group: form.bloodGroup,
       date_of_birth: form.dateOfBirth,
-      last_donation_date: form.lastDonationDate,
-      country: form.country, state: form.state, city: form.city,
-      availability: 'Available',
+      country: form.country,
+      state: form.state.trim(),
+      city: form.city.trim(),
+      availability: form.listInDirectory ? 'Available' : 'Unavailable',
     }
 
     if (!isSupabaseConfigured) {
-      setProfile(profilePayload)
-      setNotice({ type: 'success', message: 'Account created locally. Redirecting...' })
+      setProfile({ id: `preview-${Date.now()}`, email: form.email.trim().toLowerCase(), ...metadata, verified: false, donation_count: 0 })
       setLoading(false)
-      setGlobalLoading?.({ isVisible: false, message: '' })
       navigate('/dashboard')
       return
     }
 
     try {
       const { data, error } = await supabase.auth.signUp({
-        email: form.email.toLowerCase(), password: form.password,
-        options: { data: profilePayload }
+        email: form.email.trim().toLowerCase(),
+        password: form.password,
+        options: { data: metadata, emailRedirectTo: `${window.location.origin}/login` },
       })
       if (error) throw error
-      if (data.user) {
-        const profileToSave = { ...profilePayload, id: data.user.id }
-        
-        if (data.session) {
-          setProfile(profileToSave)
-          setNotice({ type: 'success', message: 'Account created successfully. Redirecting...' })
-          navigate('/dashboard')
-        } else {
-          setNotice({ type: 'warning', message: 'Account created! Please check your email inbox to confirm your account before logging in.' })
-          setTimeout(() => navigate('/login'), 3500)
-        }
-      } else {
-        setNotice({ type: 'success', message: 'Please check your email to confirm.' })
+      if (data.session) {
+        await syncSession?.(data.session)
+        navigate('/dashboard')
+        return
       }
+      setStep(TOTAL_STEPS)
+      setSubmitted(true)
+      setNotice({ type: 'success', message: 'Account created. Check your email and open the confirmation link, then log in.' })
+      redirectTimer.current = setTimeout(() => navigate('/login'), 6000)
     } catch (error) {
       console.error('Registration failed:', error)
-      setNotice({ type: 'error', message: error.message || 'Registration failed. Please try again.' })
+      const message = /already registered|already exists/i.test(error?.message || '')
+        ? 'An account with this email already exists. Log in or reset your password.'
+        : /password/i.test(error?.message || '') ? error.message : friendlyError(error, 'Registration failed. Please try again.')
+      setNotice({ type: 'error', message })
     } finally {
       setLoading(false)
-      setGlobalLoading?.({ isVisible: false, message: '' })
     }
   }
 
-  const stepTitles = [
-    "Create Account", "Personal Information", "Blood Information", 
-    "Location Details", "Additional Information", "You're Almost Done!"
-  ]
-  const stepSubtitles = [
-    "Let's get started with your account", "Tell us more about you", "Your blood details help save lives",
-    "Where can we find you?", "A few more details (optional)", "Please review your information"
-  ]
+  const current = steps[step - 1]
+  const fieldProps = (name, extra = {}) => ({
+    id: `reg-${name}`,
+    name,
+    value: form[name],
+    onChange: updateField,
+    invalid: invalidField === name,
+    describedBy: notice.type === 'error' && invalidField === name ? 'reg-notice' : extra.describedBy,
+    ...extra,
+  })
+  const selectId = (name) => `reg-${name}-select`
 
   return (
-    <div className="flex min-h-screen bg-slate-50 font-sans">
-      <Toast message={notice.message} type={notice.type} onDismiss={() => setNotice({ type: 'info', message: '' })} />
-      
-      {/* Red Sidebar (Left) */}
-      <div className="hidden lg:flex w-[320px] xl:w-[380px] flex-col justify-between bg-red-600 p-10 text-white rounded-br-[3rem] shadow-xl relative overflow-hidden shrink-0">
-        <div className="relative z-10 flex items-center gap-3">
-          <BrandLogo size={36} />
-          <div>
-            <h1 className="text-xl font-bold tracking-wider">B CONNECT</h1>
-            <p className="text-[8px] font-semibold tracking-widest text-red-200 uppercase">Connect • Donate • Save Lives</p>
-          </div>
-        </div>
-
-        <div className="relative z-10 space-y-6 mt-16 mb-auto">
-          <h2 className="text-4xl font-bold leading-tight">Become a Hero.<br/>Save Lives.</h2>
-          <p className="text-sm text-red-100 font-medium leading-relaxed">Join our community of life savers and make a meaningful impact.</p>
-          
-          <div className="relative w-full aspect-square flex items-center justify-center py-10">
-             {/* CSS illustration of Blood Bag */}
-             <div className="relative w-32 h-40 bg-white/10 rounded-2xl border-4 border-white/40 shadow-[0_0_40px_rgba(255,255,255,0.1)] flex items-center justify-center backdrop-blur-sm">
-                <div className="absolute -top-4 w-12 h-6 border-4 border-b-0 border-white/40 rounded-t-lg" />
-                <div className="w-20 h-24 bg-red-500 rounded-xl relative overflow-hidden shadow-inner">
-                   <div className="absolute bottom-0 w-full h-[60%] bg-red-700/50" />
-                   <HeartPulse className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-white" size={32} />
-                </div>
-                <div className="absolute -bottom-16 left-1/2 -translate-x-1/2 w-2 h-20 bg-white/40 rounded-b-full">
-                  <div className="w-6 h-6 rounded-full bg-white absolute bottom-[-10px] left-1/2 -translate-x-1/2 flex items-center justify-center">
-                    <Droplet className="text-red-500 fill-red-500" size={14} />
-                  </div>
-                </div>
-             </div>
-          </div>
-        </div>
-
-        <div className="relative z-10 bg-white text-slate-900 p-5 rounded-2xl shadow-lg mt-8 text-center text-sm font-semibold">
-          Your donation can be someone's second chance. <br/><span className="text-red-600">Thank you for being a lifesaver! ❤️</span>
-        </div>
+    <AuthCard>
+      <div className="flex items-center justify-between">
+        <button
+          type="button"
+          onClick={handleBack}
+          className="inline-flex w-fit items-center gap-1.5 rounded-md py-1 text-sm font-medium text-slate-900 transition hover:text-red-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600"
+        >
+          <ArrowLeft size={16} aria-hidden="true" /> Back
+        </button>
+        <p className="text-xs font-medium text-slate-600">Step {step} of {TOTAL_STEPS}</p>
       </div>
 
-      {/* Main Form Area (Right) */}
-      <div className="flex-1 flex flex-col items-center py-10 px-6 sm:px-10 overflow-y-auto">
-        <div className="w-full max-w-[600px] bg-white rounded-3xl p-8 sm:p-12 shadow-sm border border-slate-100">
-          
-          {/* Progress Indicator */}
-          <div className="flex items-center justify-between w-full mb-12">
-            {[1, 2, 3, 4, 5, 6].map((num) => (
-              <div key={num} className="flex items-center w-full relative">
-                <div className={`relative z-10 flex items-center justify-center w-8 h-8 rounded-full font-bold text-xs transition-colors duration-300 ${
-                  step > num ? 'bg-red-600 text-white' : step === num ? 'bg-red-600 text-white ring-4 ring-red-100' : 'bg-slate-100 text-slate-400'
-                }`}>
-                  {step > num ? <CheckCircle2 size={16} /> : num}
-                </div>
-                {num < 6 && (
-                  <div className={`absolute top-1/2 left-4 right-[-16px] h-[3px] -translate-y-1/2 transition-colors duration-300 ${
-                    step > num ? 'bg-red-600' : 'bg-slate-100'
-                  }`} />
-                )}
-              </div>
-            ))}
-          </div>
+      <p className="mt-4 text-base text-slate-900 md:mt-5 md:text-lg short:mt-2 tiny:hidden">Sign up to</p>
+      <h1 className="mt-0.5 whitespace-nowrap font-serif tiny:mt-2 text-[2.05rem] font-normal leading-[1.08] tracking-[-0.01em] text-slate-950 sm:text-[2.6rem] md:text-[clamp(1.9rem,3.5vw,2.9rem)] short:md:text-[clamp(1.9rem,3.2vw,2.4rem)]">
+        Become a Lifesaver
+      </h1>
 
-          <div className="mb-8 text-center sm:text-left">
-            <h2 className="text-2xl font-bold text-slate-900">{stepTitles[step - 1]}</h2>
-            <p className="text-sm font-medium text-slate-500 mt-1">{stepSubtitles[step - 1]}</p>
-          </div>
+      {/* Progress: one bar per step. */}
+      <div className="mt-4 flex gap-1.5 short:mt-3" aria-hidden="true">
+        {steps.map((item, index) => (
+          <span key={item.title} className={`h-1 flex-1 rounded-full ${index < step ? 'bg-red-600' : 'bg-slate-300'}`} />
+        ))}
+      </div>
+      <div className="mt-3 short:mt-2">
+        <h2 ref={headingRef} tabIndex={-1} className="text-base font-semibold text-slate-950 focus:outline-none">
+          {current.title}
+        </h2>
+        <p className="text-xs text-slate-600 short:hidden">{current.subtitle}</p>
+      </div>
 
-          <form className="space-y-5" onSubmit={(e) => e.preventDefault()}>
-            
-            {/* Step 1: Create Account */}
-            {step === 1 && (
-              <div className="space-y-4 animate-[fadeIn_300ms_ease-out]">
-                <Input label="Full Name" name="fullName" value={form.fullName} onChange={updateField} placeholder="Enter your full name" />
-                <Input label="Email Address" name="email" type="email" value={form.email} onChange={updateField} placeholder="Enter your email" />
-                <Input label="Phone Number" name="phone" type="tel" value={form.phone} onChange={updateField} placeholder="Enter your phone number" />
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <Input label="Password" name="password" type="password" value={form.password} onChange={updateField} placeholder="Create a strong password" />
-                  <Input label="Confirm Password" name="confirmPassword" type="password" value={form.confirmPassword} onChange={updateField} placeholder="Confirm your password" />
-                </div>
-              </div>
-            )}
-
-            {/* Step 2: Personal Information */}
-            {step === 2 && (
-              <div className="space-y-5 animate-[fadeIn_300ms_ease-out]">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <Input label="Date of Birth" name="dateOfBirth" type="date" value={form.dateOfBirth} onChange={updateField} />
-                  <Select label="Gender" name="gender" value={form.gender} onChange={updateField} options={['Male', 'Female', 'Other', 'Prefer not to say']} />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">Profile Picture (Optional)</label>
-                  <div className="border-2 border-dashed border-slate-200 rounded-2xl p-8 flex flex-col items-center justify-center text-slate-500 hover:bg-slate-50 hover:border-red-300 transition cursor-pointer bg-slate-50/50">
-                    <UploadCloud size={32} className="mb-2 text-slate-400" />
-                    <span className="text-sm font-semibold text-slate-700">Upload your photo</span>
-                    <span className="text-xs mt-1">JPG, PNG up to 2MB</span>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Step 3: Blood Information */}
-            {step === 3 && (
-              <div className="space-y-4 animate-[fadeIn_300ms_ease-out]">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <Select label="Blood Group" name="bloodGroup" value={form.bloodGroup} onChange={updateField} options={['A', 'B', 'AB', 'O']} />
-                  <Select label="Rh Factor" name="rhFactor" value={form.rhFactor} onChange={updateField} options={['+', '-']} />
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <Input label="Last Donation Date (Optional)" name="lastDonationDate" type="date" value={form.lastDonationDate} onChange={updateField} />
-                  <Select label="Donation Frequency" name="donationFrequency" value={form.donationFrequency} onChange={updateField} options={['First Time', 'Regular (Every 3-6 months)', 'Occasional', 'Rare']} />
-                </div>
-                <Select label="Health Status" name="healthStatus" value={form.healthStatus} onChange={updateField} options={['Healthy', 'On Medication', 'Recovering', 'Other']} />
-              </div>
-            )}
-
-            {/* Step 4: Location Details */}
-            {step === 4 && (
-              <div className="space-y-4 animate-[fadeIn_300ms_ease-out]">
-                <Input label="Address Line 1" name="addressLine1" value={form.addressLine1} onChange={updateField} placeholder="Street name, landmark, building number" />
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <Select label="Country" name="country" value={form.country} onChange={handleCountryChange} options={countries} />
-                  <Select 
-                    label="State" 
-                    name="state" 
-                    value={states.includes(form.state) ? form.state : (form.state ? 'Other' : '')} 
-                    onChange={(e) => {
-                      const val = e.target.value
-                      if (val === 'Other') {
-                        setForm(current => ({ ...current, state: 'Other', city: '' }))
-                      } else {
-                        setForm(current => ({ ...current, state: val, city: '' }))
-                      }
-                    }} 
-                    options={['', ...states, 'Other']} 
-                  />
-                </div>
-                {showCustomStateInput && (
-                  <Input 
-                    label="Custom State Name" 
-                    name="state" 
-                    value={form.state === 'Other' ? '' : form.state} 
-                    onChange={updateField} 
-                    placeholder="Type your state name" 
-                  />
-                )}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <Select 
-                    label="City" 
-                    name="city" 
-                    value={cities.includes(form.city) ? form.city : (form.city ? 'Other' : '')} 
-                    onChange={(e) => {
-                      const val = e.target.value
-                      if (val === 'Other') {
-                        setForm(current => ({ ...current, city: 'Other' }))
-                      } else {
-                        setForm(current => ({ ...current, city: val }))
-                      }
-                    }} 
-                    options={['', ...cities, 'Other']} 
-                  />
-                  {showCustomCityInput && (
-                    <Input 
-                      label="Custom City Name" 
-                      name="city" 
-                      value={form.city === 'Other' ? '' : form.city} 
-                      onChange={updateField} 
-                      placeholder="Type your city name" 
-                    />
-                  )}
-                  <Input label="Pincode" name="pincode" value={form.pincode} onChange={updateField} placeholder="Enter your pincode" />
-                </div>
-                <label className="flex items-center gap-2 cursor-pointer pt-2 group">
-                  <input type="checkbox" onChange={handleLocationPermission} className="w-4 h-4 rounded border-slate-300 text-red-600 focus:ring-red-500 cursor-pointer" />
-                  <span className="text-sm font-semibold text-slate-700 group-hover:text-red-600 transition">Use my current location</span>
-                </label>
-              </div>
-            )}
-
-            {/* Step 5: Additional Information */}
-            {step === 5 && (
-              <div className="space-y-4 animate-[fadeIn_300ms_ease-out]">
-                <Input label="Occupation" name="occupation" value={form.occupation} onChange={updateField} placeholder="Enter your occupation" />
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <Input label="Emergency Contact Name" name="emergencyContactName" value={form.emergencyContactName} onChange={updateField} placeholder="Enter name" />
-                  <Input label="Emergency Contact Number" name="emergencyContactPhone" type="tel" value={form.emergencyContactPhone} onChange={updateField} placeholder="Enter phone number" />
-                </div>
-                <Select label="Why do you want to donate?" name="donationReason" value={form.donationReason} onChange={updateField} options={['To save lives', 'For a friend/family', 'Community Service', 'Other']} />
-              </div>
-            )}
-
-            {/* Step 6: Complete */}
-            {step === 6 && (
-              <div className="space-y-6 text-center py-6 animate-[fadeIn_300ms_ease-out]">
-                <div className="w-24 h-24 rounded-full bg-emerald-100 flex items-center justify-center mx-auto text-emerald-600 mb-6 ring-8 ring-emerald-50">
-                  <CheckCircle2 size={48} strokeWidth={2.5} />
-                </div>
-                <div className="space-y-3 max-w-sm mx-auto text-left border border-slate-100 rounded-2xl p-5 bg-slate-50/50">
-                  <div className="flex items-center gap-2 text-sm text-slate-600 font-medium">
-                    <CheckCircle2 size={16} className="text-emerald-500" /> All your information is secure
-                  </div>
-                  <div className="flex items-center gap-2 text-sm text-slate-600 font-medium">
-                    <CheckCircle2 size={16} className="text-emerald-500" /> We respect your privacy
-                  </div>
-                  <div className="flex items-center gap-2 text-sm text-slate-600 font-medium">
-                    <CheckCircle2 size={16} className="text-emerald-500" /> You can update anytime
-                  </div>
-                </div>
-              </div>
-            )}
-
-            <div className="flex items-center justify-between pt-8 border-t border-slate-100 mt-8">
-              {step === 1 ? (
-                 <div className="text-sm font-medium text-slate-500">
-                   Already have an account? <Link to="/login" className="text-red-600 font-bold hover:underline">Login</Link>
-                 </div>
-              ) : (
-                <button type="button" onClick={handleBack} className="px-6 py-3 rounded-xl border border-slate-200 text-sm font-bold text-slate-700 hover:bg-slate-50 transition">
-                  Back
-                </button>
-              )}
-
-              {step < 6 ? (
-                <button type="button" onClick={handleNext} className="ml-auto px-8 py-3 rounded-xl bg-red-600 text-white text-sm font-bold shadow-sm hover:bg-red-700 transition flex items-center gap-2">
-                  Next <ChevronRight size={16} />
-                </button>
-              ) : (
-                <button type="button" onClick={handleRegister} disabled={loading} className="px-8 py-3 rounded-xl bg-red-600 text-white text-sm font-bold shadow-sm hover:bg-red-700 transition disabled:opacity-60 flex-1 ml-4 sm:ml-0 sm:flex-none">
-                  {loading ? 'Processing...' : 'Complete Registration'}
-                </button>
-              )}
+      <form className="mt-3 space-y-2.5" onSubmit={step < TOTAL_STEPS ? handleNext : handleRegister} noValidate>
+        {step === 1 && (
+          <>
+            <div className="grid gap-2.5 md:grid-cols-2">
+              <Field {...fieldProps('fullName')} label="Full name" autoComplete="name" maxLength={120} />
+              <Field {...fieldProps('phone', { describedBy: 'reg-phone-hint' })} label="Phone number" type="tel" autoComplete="tel" />
             </div>
-          </form>
-        </div>
-
-        {/* Footer features */}
-        <div className="w-full max-w-[800px] mt-12 grid grid-cols-2 md:grid-cols-4 gap-4 px-4 sm:px-0 opacity-80">
-          <Feature icon={<Shield size={20} />} title="100% Secure" desc="Encrypted data" />
-          <Feature icon={<Users size={20} />} title="Trusted" titleColor="text-slate-900" desc="Verified donors" />
-          <Feature icon={<HeartPulse size={20} />} title="Save Lives" titleColor="text-slate-900" desc="Big impact" />
-          <Feature icon={<HelpCircle size={20} />} title="Need Help?" titleColor="text-slate-900" desc="Contact Support" link={true} />
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function Input({ label, name, type = 'text', value, onChange, placeholder }) {
-  return (
-    <div>
-      <label htmlFor={name} className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">{label}</label>
-      <input id={name} type={type} name={name} value={value} onChange={onChange} placeholder={placeholder} className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-red-500 focus:ring-1 focus:ring-red-500" />
-    </div>
-  )
-}
-
-function Select({ label, name, value, onChange, options, disabled }) {
-  return (
-    <div>
-      <label htmlFor={name} className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">{label}</label>
-      <select id={name} name={name} value={value} onChange={onChange} disabled={disabled} className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-red-500 focus:ring-1 focus:ring-red-500 disabled:bg-slate-50 disabled:text-slate-400">
-        <option value="">Select...</option>
-        {options.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
-      </select>
-    </div>
-  )
-}
-
-function Feature({ icon, title, desc, titleColor = "text-slate-900", link }) {
-  return (
-    <div className="flex items-start gap-3 p-4 rounded-2xl bg-white border border-slate-100">
-      <div className="text-red-500 shrink-0">{icon}</div>
-      <div>
-        <p className={`text-xs font-bold ${titleColor}`}>{title}</p>
-        {link ? (
-          <a href="#" className="text-[10px] text-slate-500 underline font-medium mt-0.5 block">{desc}</a>
-        ) : (
-          <p className="text-[10px] text-slate-500 font-medium mt-0.5">{desc}</p>
+            <Field {...fieldProps('email')} label="Email address" type="email" autoComplete="email" />
+            {/* Side by side even on phones: two short fields, one row. */}
+            <div className="grid grid-cols-2 gap-2.5">
+              <Field {...fieldProps('password')} label="Password" type="password" autoComplete="new-password" />
+              <Field {...fieldProps('confirmPassword')} label={<>Confirm<span className="sr-only sm:not-sr-only"> password</span></>} type="password" autoComplete="new-password" />
+            </div>
+            <p id="reg-phone-hint" className="text-xs text-slate-600">Phone with country code, e.g. +91 98765 43210. Kept private until a match is approved.</p>
+          </>
         )}
-      </div>
+
+        {step === 2 && (
+          <>
+            <div className="grid gap-2.5 md:grid-cols-2">
+              <Field {...fieldProps('dateOfBirth', { describedBy: 'reg-dob-hint' })} label="Date of birth" type="date" autoComplete="bday" max={maxBirthDate()} />
+              <SelectField id={selectId('bloodGroup')} name="bloodGroup" label="Blood group" value={form.bloodGroup} onChange={updateField} options={BLOOD_GROUPS} placeholder="Select your blood group" invalid={invalidField === 'bloodGroup'} />
+            </div>
+            <p id="reg-dob-hint" className="text-xs text-slate-600">Donors must be 18 or older. Your date of birth is never shown to other users.</p>
+            <p className="rounded-xl bg-field px-4 py-3 text-xs leading-5 text-slate-700">Not sure of your blood group? Check with a blood bank before registering — an incorrect group is unsafe for patients.</p>
+          </>
+        )}
+
+        {step === 3 && (
+          <>
+            <button type="button" onClick={handleUseLocation} disabled={locating} className="inline-flex items-center gap-1.5 rounded-md py-1 text-sm font-medium text-red-700 hover:underline disabled:opacity-60">
+              <MapPin size={16} aria-hidden="true" /> {locating ? 'Finding your city…' : 'Use my current city'}
+            </button>
+            <div className="grid gap-2.5 md:grid-cols-2">
+              <SelectField id={selectId('country')} name="country" label="Country" value={form.country} onChange={(e) => setForm((c) => ({ ...c, country: e.target.value, state: '', city: '' }))} options={countries} placeholder="Select country" invalid={invalidField === 'country'} />
+              <SelectField id={selectId('state')} name="state" label="State" value={stateIsCustom ? 'Other' : form.state} onChange={(e) => setForm((c) => ({ ...c, state: e.target.value, city: '' }))} options={[...states, 'Other']} placeholder="Select state" invalid={invalidField === 'state'} />
+            </div>
+            {stateIsCustom ? (
+              <div className="grid gap-2.5 md:grid-cols-2">
+                <Field {...fieldProps('state')} value={form.state === 'Other' ? '' : form.state} label="State name" maxLength={80} />
+                <Field {...fieldProps('city')} value={form.city === 'Other' ? '' : form.city} label="City" maxLength={80} />
+              </div>
+            ) : (
+              <div className="grid gap-2.5 md:grid-cols-2">
+                <SelectField id={selectId('city')} name="city" label="City" value={cityIsCustom ? 'Other' : form.city} onChange={(e) => setForm((c) => ({ ...c, city: e.target.value }))} options={[...cities, 'Other']} placeholder={form.state ? 'Select city' : 'Select a state first'} disabled={!form.state} invalid={invalidField === 'city'} />
+                {cityIsCustom ? <Field {...fieldProps('city')} value={form.city === 'Other' ? '' : form.city} label="City name" maxLength={80} /> : null}
+              </div>
+            )}
+          </>
+        )}
+
+        {step === 4 && (
+          <>
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl bg-field px-4 py-3 text-sm short:gap-y-1 short:py-2">
+              <Summary label="Name" value={form.fullName} />
+              <Summary label="Phone" value={form.phone} />
+              <Summary label="Email" value={form.email} wide />
+              <Summary label="Blood group" value={form.bloodGroup} />
+              <Summary label="City" value={[form.city, form.state].filter(Boolean).join(', ')} />
+            </dl>
+            <label className="flex items-start gap-3 text-[13px] leading-5 text-slate-700">
+              <input type="checkbox" name="listInDirectory" checked={form.listInDirectory} onChange={updateField} className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-400 text-red-600 focus:ring-red-500" />
+              <span><strong className="font-semibold text-slate-900">List me as an available donor.</strong> Signed-in members see only a pseudonymous entry with your blood group and city. You can change this any time.</span>
+            </label>
+            <label className="flex items-start gap-3 text-[13px] leading-5 text-slate-700">
+              <input id="reg-acceptTerms" type="checkbox" name="acceptTerms" checked={form.acceptTerms} onChange={updateField} aria-invalid={invalidField === 'acceptTerms' || undefined} className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-400 text-red-600 focus:ring-red-500" />
+              <span>I have read the <Link to="/terms" target="_blank" className="font-semibold text-red-700 underline">pilot terms</Link> and the <Link to="/privacy" target="_blank" className="font-semibold text-red-700 underline">privacy notice</Link>, and I understand eligibility to donate is confirmed by medical staff.</span>
+            </label>
+          </>
+        )}
+
+        {notice.message ? (
+          <p id="reg-notice" role={notice.type === 'error' ? 'alert' : 'status'} className={`rounded-lg px-3 py-2 text-sm ${noticeStyle[notice.type] || noticeStyle.info}`}>
+            {notice.message}
+          </p>
+        ) : null}
+
+        <button
+          type="submit"
+          disabled={step === TOTAL_STEPS && (loading || submitted)}
+          className="h-12 w-full rounded-xl bg-red-600 text-[15px] font-semibold text-white transition hover:bg-red-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600 focus-visible:ring-offset-2 focus-visible:ring-offset-paper disabled:cursor-not-allowed disabled:opacity-60 short:h-11"
+        >
+          {step < TOTAL_STEPS ? 'Next' : loading ? 'Creating account…' : 'Create account'}
+        </button>
+      </form>
+
+      {step === 1 ? (
+        <>
+          {/* The "or" divider is dropped on short screens to save a row. */}
+          <div className="my-3 flex items-center gap-3 text-xs text-slate-600 short:hidden" aria-hidden="true">
+            <span className="h-px flex-1 bg-slate-300" />or<span className="h-px flex-1 bg-slate-300" />
+          </div>
+          <div className="hidden short:block short:h-2.5" aria-hidden="true" />
+          <GoogleButton label="Sign up with Google" onStart={() => setNotice({ type: 'info', message: '' })} />
+        </>
+      ) : null}
+
+      <p className="mt-3 text-center text-sm text-slate-700 short:mt-2">
+        Already have an account? <Link to="/login" className="font-semibold text-red-700 underline-offset-4 hover:underline">Log in</Link>
+      </p>
+
+      <p className="mt-auto pt-4 text-center text-xs leading-5 text-slate-600 short:pt-3">
+        By signing up you agree to the <Link to="/terms" className="font-medium text-slate-800 underline underline-offset-2 hover:text-red-700">Terms of Use</Link> and <Link to="/privacy" className="font-medium text-slate-800 underline underline-offset-2 hover:text-red-700">Privacy Policy</Link>.
+      </p>
+    </AuthCard>
+  )
+}
+
+function Summary({ label, value, wide }) {
+  return (
+    <div className={wide ? 'col-span-2' : undefined}>
+      <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-600">{label}</dt>
+      <dd className="break-words font-medium text-slate-950">{value || '—'}</dd>
     </div>
   )
 }

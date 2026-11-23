@@ -1,14 +1,17 @@
+import { useContext } from 'react'
 import { Link } from 'react-router-dom'
+import { AuthContext } from '../lib/auth.js'
 
 export default function NotFoundPage() {
+  const { user, profile } = useContext(AuthContext)
   return (
-    <div className="rounded-[2rem] border border-slate-200 bg-white p-8 shadow-sm text-center">
-      <p className="text-sm uppercase tracking-[0.3em] text-red-600">Page not found</p>
-      <h1 className="mt-3 text-3xl font-semibold text-slate-900">This route doesn&apos;t exist yet</h1>
-      <p className="mt-3 text-sm leading-6 text-slate-600">Try heading back to the dashboard or the home page to continue exploring B Connect.</p>
-      <div className="mt-8 flex justify-center gap-4">
-        <Link to="/" className="rounded-full bg-red-600 px-6 py-3 text-sm font-semibold text-white">Go home</Link>
-        <Link to="/dashboard" className="rounded-full border border-slate-200 px-6 py-3 text-sm font-semibold text-slate-700">Go to dashboard</Link>
+    <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+      <p className="text-sm uppercase tracking-wider text-red-700">Page not found</p>
+      <h1 className="mt-3 text-3xl font-semibold text-slate-900">This page doesn&apos;t exist</h1>
+      <p className="mt-3 text-sm leading-6 text-slate-600">Check the address, or head back to continue using B Connect.</p>
+      <div className="mt-8 flex flex-wrap justify-center gap-4">
+        <Link to="/" className="rounded-lg bg-red-600 px-6 py-3 text-sm font-semibold text-white hover:bg-red-700">Go home</Link>
+        {user || profile ? <Link to="/dashboard" className="rounded-lg border border-slate-200 px-6 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50">Go to dashboard</Link> : null}
       </div>
     </div>
   )

@@ -4,18 +4,42 @@
 
 - The browser uses the Supabase anon key only. Never commit a service-role key.
 - `profiles` is private to the account owner. `donor_directory` is the only donor-discovery source and contains no contact details, email, address, date of birth, or medical notes.
-- The browser cannot send SMS, mutate verification/admin status, award points, or write donation history/notifications.
+- The browser cannot send SMS, mutate verification/admin status, award points, write donation history, or create notifications (it may only mark its own notifications as read).
 - Coordinator and SMS automation must be implemented as authenticated, rate-limited server-side workflows after a verified blood-bank partner is onboarded.
 
 ## Database deployment
 
-1. Review `supabase/migrations/20260814163946_bconnect_security_baseline.sql` with the Supabase project owner.
-2. Authenticate and link the intended project: `supabase login` then `supabase link --project-ref slrzhlguaqomsuiyefag`.
-3. Apply only through the migration history: `supabase db push`.
+1. Review every file in `supabase/migrations/` with the Supabase project owner (baseline, pilot coordination, and `20261123120000_audit_remediation.sql`). Run `npm run test:db` first; it applies them to a local in-memory Postgres and checks the RLS, grants and RPCs.
+2. Authenticate and link the intended project: `supabase login` then `supabase link --project-ref kkcwwbcmgvgmywsrvysj` (the B-Connect project in the flashbytes.dev organization; migrations 1–5 were applied there on 2026-11-23 and `20261124100000_second_pass_hardening.sql` on 2026-11-24; all six are recorded in its migration history).
+3. Apply only through the migration history: `supabase db push`. Never run the scripts in `supabase/legacy-sql/`. If any were run by hand in the past, the remediation migration drops their permissive policies and revokes the browser grants.
+   The remediation migration revokes direct browser inserts into `blood_requests`/`request_consents`; deploy the matching frontend (which calls the `create_pilot_request` RPC) at the same time.
 4. In Supabase Dashboard, confirm `donor_directory` is available to the Data API for authenticated users and that `profiles` is not exposed to anonymous users.
 5. Test with two ordinary accounts: account A can read/update only its own profile; account B cannot query A's profile; both can read only the safe donor directory; a donation request is visible only to its requester and donor.
 
 The migration is intentionally not applied automatically by this repository because it changes the hosted database's authorization boundary.
+
+## One-file alternative
+
+For a new Supabase project, or to repair one by hand, paste `supabase/supabase_all_in_one.sql` into the SQL Editor and run it.
+- **Safe on any project at or before this state.** It creates what is missing and updates functions, triggers and policies in place (`CREATE OR REPLACE`, `ALTER POLICY`). It never drops or deletes, and it runs in one transaction.
+- **Checks itself.** The last statement returns a summary, which should read: 14 tables, 14 with RLS, 21 policies, 12 functions, 8 triggers, Realtime on, 0 anonymous grants, no unexpected policies.
+- **Possible dashboard warnings.** The editor may show a "destructive operation" or "tables without RLS" dialog. The only DELETE is inside a function body and isn't run by the script, and the script enables RLS on every table it creates, so it is safe to run it as written ("Run query" / "Run without RLS").
+- **Line endings.** On the live project it changes nothing except rewriting function bodies with identical code; only the line endings may differ.
+- **Older databases.** A database that predates the migrations (for example with "O++" blood groups) needs the migrations, which include one-off data repairs, rather than this file.
+
+## Live smoke test
+
+After any migration, paste `scripts/live-smoke-test.sql` into the Supabase SQL editor and run it (24 checks; last run 2026-11-24, 24/24 PASS). It exercises the signed-in journeys as throwaway users inside a transaction that ends in `ROLLBACK` (nothing is kept) and returns one PASS/FAIL row per check.
+
+## Auth URL configuration
+
+Supabase → Authentication → URL Configuration currently has Site URL `http://localhost:5173` and redirects `http://localhost:5173/**` and `http://localhost:4173/**` (local development). When the site is deployed, set the Site URL to the production address and add `<production>/**` to the redirect list, otherwise confirmation and password-reset emails will send users to localhost.
+
+Also turn on Supabase → Authentication → Providers → Email → "Secure password change". The reset page only opens from a real reset link, but `updateUser({ password })` itself works from any session; that setting makes the server ask for recent sign-in.
+
+## Content Security Policy
+
+`vercel.json` allows API and Realtime connections only to `kkcwwbcmgvgmywsrvysj.supabase.co` (not every `*.supabase.co`), so injected script could not send a session to another Supabase project. If the app moves to a different Supabase project, update both `connect-src` entries together with `VITE_SUPABASE_URL`, or every request will be blocked.
 
 ## Pilot readiness checklist
 

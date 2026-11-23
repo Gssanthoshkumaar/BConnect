@@ -1,331 +1,293 @@
-import { useContext, useState, useEffect } from 'react'
+import { useContext, useState } from 'react'
 import { AuthContext } from '../lib/auth'
 import { supabase, isSupabaseConfigured } from '../lib/supabaseClient'
-import { fetchReverseGeocode } from '../lib/utils'
+import { PROFILE_COLUMNS, friendlyError, locateCity } from '../lib/utils'
+import { validateProfileEdit } from '../lib/validation'
 import Toast from '../components/Toast'
-import { ALL_STATES, STATES_AND_DISTRICTS } from '../lib/locationData'
-import { MapPin, ShieldCheck, Heart, User, Sparkles, LogOut } from 'lucide-react'
+import { citiesFor, statesFor } from '../lib/locationData'
+import { MapPin, LogOut, ShieldCheck } from 'lucide-react'
+
+const fieldClass = 'w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none transition focus:border-red-500 focus:ring-2 focus:ring-red-100'
+
+function draftFrom(profile) {
+  return {
+    bio: profile?.additional_info || '',
+    addressLine1: profile?.address_line1 || '',
+    city: profile?.city || '',
+    state: profile?.state || '',
+    country: profile?.country || 'India',
+  }
+}
 
 export default function ProfilePage() {
-  const { profile, setProfile, setGlobalLoading, signOut } = useContext(AuthContext)
+  const { profile, setProfile, signOut } = useContext(AuthContext)
   const [editing, setEditing] = useState(false)
-  const [bio, setBio] = useState(profile?.additional_info || '')
-  const [addressLine1, setAddressLine1] = useState(profile?.address_line1 || '')
-  const [city, setCity] = useState(profile?.city || '')
-  const [state, setState] = useState(profile?.state || '')
-  const [country, setCountry] = useState(profile?.country || 'India')
+  const [saving, setSaving] = useState(false)
+  const [locating, setLocating] = useState(false)
+  const [availabilitySaving, setAvailabilitySaving] = useState(false)
+  const [loggingOut, setLoggingOut] = useState(false)
+  const [manualCity, setManualCity] = useState(false)
+  const [draft, setDraft] = useState(() => draftFrom(profile))
   const [notice, setNotice] = useState({ type: 'info', message: '' })
 
-  useEffect(() => {
-    if (profile) {
-      setBio(profile.additional_info || '')
-      setAddressLine1(profile.address_line1 || '')
-      setCity(profile.city || '')
-      setState(profile.state || '')
-      setCountry(profile.country || 'India')
+  const setField = (key, value) => setDraft((current) => ({ ...current, [key]: value }))
+
+  const startEditing = () => {
+    setDraft(draftFrom(profile))
+    setManualCity(false)
+    setEditing(true)
+  }
+
+  const persist = async (changes) => {
+    if (!isSupabaseConfigured || !profile?.id) {
+      const next = { ...profile, ...changes }
+      setProfile(next)
+      return next
     }
-  }, [profile])
+    const { data, error } = await supabase.from('profiles').update(changes).eq('id', profile.id).select(PROFILE_COLUMNS).single()
+    if (error) throw error
+    setProfile(data)
+    return data
+  }
 
   const handleLogout = async () => {
+    if (loggingOut) return
+    setLoggingOut(true)
     try {
       await signOut()
-      setNotice({ type: 'success', message: 'Logged out successfully!' })
     } catch (err) {
       console.error('Logout failed:', err)
-      setNotice({ type: 'error', message: 'Failed to logout. Please try again.' })
+      setNotice({ type: 'error', message: 'Logging out failed. Check your connection and try again.' })
+      setLoggingOut(false)
     }
   }
 
-  const handleGPSDetect = () => {
-    if (!navigator.geolocation) {
-      setNotice({ type: 'warning', message: 'Location access is not supported on this device.' })
+  const handleGPSDetect = async () => {
+    setLocating(true)
+    try {
+      const geo = await locateCity()
+      setManualCity(false)
+      setDraft((current) => ({ ...current, city: geo.city, state: geo.state || current.state, country: geo.country || current.country }))
+      setNotice({ type: 'success', message: `Detected ${geo.city}. Review and save your changes.` })
+    } catch (err) {
+      setNotice({ type: 'warning', message: err.message })
+    } finally {
+      setLocating(false)
+    }
+  }
+
+  const handleSave = async (event) => {
+    event.preventDefault()
+    const problem = validateProfileEdit(draft)
+    if (problem) {
+      setNotice({ type: 'error', message: problem })
       return
     }
-
-    setGlobalLoading?.({ isVisible: true, message: 'Detecting your coordinates...' })
-    navigator.geolocation.getCurrentPosition(
-      async (position) => {
-        try {
-          const lat = position.coords.latitude
-          const lon = position.coords.longitude
-          const geo = await fetchReverseGeocode(lat, lon)
-
-          // Parse road/suburb for Address Line 1
-          const road = geo.raw?.address?.road || geo.raw?.address?.suburb || geo.raw?.address?.neighbourhood || geo.raw?.address?.pedestrian || ''
-          setAddressLine1(road)
-          setCity(geo.city || '')
-          setState(geo.state || '')
-          setCountry(geo.country || 'India')
-          setNotice({ type: 'success', message: `📍 Successfully detected: ${geo.city || 'Unknown'}` })
-        } catch (err) {
-          console.error(err)
-          setNotice({ type: 'error', message: 'Failed to reverse geocode location.' })
-        } finally {
-          setGlobalLoading?.({ isVisible: false, message: '' })
-        }
-      },
-      () => {
-        setNotice({ type: 'warning', message: 'Location permission was denied by browser settings.' })
-        setGlobalLoading?.({ isVisible: false, message: '' })
-      },
-      { enableHighAccuracy: true, timeout: 8000 }
-    )
-  }
-
-  const handleSave = async () => {
-    setEditing(false)
-    setGlobalLoading?.({ isVisible: true, message: 'Saving profile changes...' })
-
-    const updatedProfile = {
-      ...profile,
-      additional_info: bio,
-      address_line1: addressLine1,
-      city,
-      state,
-      country
-    }
-
-    // 1. Update React local Auth State
-    setProfile(updatedProfile)
-
-    // 2. Persist in Supabase
-    if (isSupabaseConfigured && profile?.id) {
-      try {
-        const { error } = await supabase
-          .from('profiles')
-          .update({
-            address_line1: addressLine1,
-            city,
-            state,
-            country
-          })
-          .eq('id', profile.id)
-
-        if (error) throw error
-        setNotice({ type: 'success', message: 'Profile saved successfully!' })
-      } catch (err) {
-        console.error('Failed to sync profile changes to Supabase:', err)
-        setNotice({ type: 'error', message: 'Sync failed, but changes are saved locally.' })
-      } finally {
-        setGlobalLoading?.({ isVisible: false, message: '' })
-      }
-    } else {
-      setNotice({ type: 'success', message: 'Changes saved locally.' })
-      setGlobalLoading?.({ isVisible: false, message: '' })
+    setSaving(true)
+    try {
+      await persist({
+        additional_info: draft.bio.trim() || null,
+        address_line1: draft.addressLine1.trim() || null,
+        city: draft.city.trim(),
+        state: draft.state.trim(),
+        country: draft.country.trim(),
+      })
+      setEditing(false)
+      setNotice({ type: 'success', message: isSupabaseConfigured ? 'Profile saved.' : 'Preview mode: changes are kept until you reload.' })
+    } catch (err) {
+      console.error('Profile save failed:', err)
+      setNotice({ type: 'error', message: `Your changes were not saved. ${friendlyError(err, 'Please try again.')}` })
+    } finally {
+      setSaving(false)
     }
   }
+
+  const toggleAvailability = async () => {
+    const next = profile?.availability === 'Available' ? 'Unavailable' : 'Available'
+    setAvailabilitySaving(true)
+    try {
+      await persist({ availability: next })
+      setNotice({ type: 'success', message: next === 'Available' ? 'You are listed as an available donor.' : 'You are no longer listed as available.' })
+    } catch (err) {
+      setNotice({ type: 'error', message: `Availability was not changed. ${friendlyError(err, 'Please try again.')}` })
+    } finally {
+      setAvailabilitySaving(false)
+    }
+  }
+
+  const isAvailable = profile?.availability === 'Available'
+  const stateOptions = statesFor(draft.country || 'India')
+  const cityOptions = citiesFor(draft.country || 'India', draft.state)
+  const districts = cityOptions.length ? cityOptions : null
+  const cityIsListed = districts?.includes(draft.city)
+  // Typing a city not in the list: chosen via "Other", or a saved custom city.
+  const typingCity = Boolean(districts) && (manualCity || (Boolean(draft.city) && !cityIsListed))
 
   return (
-    <div className="space-y-8 max-w-4xl mx-auto py-4">
+    <div className="mx-auto max-w-4xl space-y-8 py-4">
       <Toast message={notice.message} type={notice.type} onDismiss={() => setNotice({ type: 'info', message: '' })} />
 
-      <section className="rounded-[2rem] border border-slate-200 bg-white p-8 shadow-sm">
+      <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-4">
-            <div className="flex h-16 w-16 items-center justify-center rounded-3xl bg-red-50 text-2xl font-bold text-red-600">
-              {profile?.full_name?.charAt(0) || 'U'}
+            <div className="flex h-16 w-16 items-center justify-center rounded-3xl bg-red-50 text-2xl font-bold text-red-700" aria-hidden="true">
+              {profile?.full_name?.charAt(0)?.toUpperCase() || 'U'}
             </div>
             <div>
-              <p className="text-sm uppercase tracking-[0.3em] text-red-600">Verified Donor</p>
-              <h1 className="mt-1 text-2xl font-extrabold text-slate-900">{profile?.full_name || 'Donor Profile'}</h1>
+              <p className="flex items-center gap-1.5 text-sm uppercase tracking-wider text-red-700">
+                {profile?.verified ? <><ShieldCheck size={14} aria-hidden="true" /> Partner-reviewed donor</> : 'Donor profile'}
+              </p>
+              <h1 className="mt-1 text-2xl font-extrabold text-slate-900">{profile?.full_name || 'Your profile'}</h1>
+              <p className="text-sm text-slate-600">{profile?.email}</p>
             </div>
           </div>
-          <div className="flex gap-2.5">
-            <button
-              type="button"
-              onClick={() => setEditing((current) => !current)}
-              className="rounded-full border border-slate-200 bg-white px-5 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 transition"
-            >
-              {editing ? 'Cancel' : 'Edit profile'}
-            </button>
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="inline-flex items-center gap-1.5 rounded-full border border-red-200 bg-red-50 px-5 py-2.5 text-xs font-bold text-red-600 hover:bg-red-100 transition"
-            >
-              <LogOut size={13} />
-              <span>Logout</span>
+          <div className="flex flex-wrap gap-2.5">
+            {!editing ? (
+              <button type="button" onClick={startEditing} className="rounded-lg border border-slate-200 bg-white px-5 py-2.5 text-xs font-bold text-slate-700 transition hover:bg-slate-50">
+                Edit profile
+              </button>
+            ) : null}
+            <button type="button" onClick={handleLogout} disabled={loggingOut} className="disabled:opacity-60 inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-5 py-2.5 text-xs font-bold text-red-700 transition hover:bg-red-100">
+              <LogOut size={13} aria-hidden="true" />
+              <span>Log out</span>
             </button>
           </div>
         </div>
 
-        {/* View/Edit Grid */}
-        <div className="mt-8 grid gap-6 sm:grid-cols-2 text-xs sm:text-sm">
-          <div className="rounded-3xl bg-slate-50 p-6 space-y-1">
-            <p className="text-slate-500">Full Name</p>
-            <p className="font-bold text-slate-900 text-base">{profile?.full_name}</p>
+        <div className="mt-8 grid gap-6 text-sm sm:grid-cols-2">
+          <div className="space-y-1 rounded-3xl bg-slate-50 p-6">
+            <p className="text-slate-600">Blood group</p>
+            <p className="text-base font-bold text-slate-900">{profile?.blood_group || 'Not set — contact a partner to record it'}</p>
           </div>
-          <div className="rounded-3xl bg-slate-50 p-6 space-y-1">
-            <p className="text-slate-500">Blood Group</p>
-            <p className="font-bold text-slate-900 text-base">{profile?.blood_group || 'O+'}</p>
+          <div className="space-y-1 rounded-3xl bg-slate-50 p-6">
+            <p className="text-slate-600">Contact mobile (private)</p>
+            <p className="text-base font-bold text-slate-900">{profile?.phone_number || 'Not provided'}</p>
           </div>
 
-          {/* Location details card */}
-          <div className="rounded-3xl bg-slate-50 p-6 sm:col-span-2 space-y-4">
+          <div className="space-y-3 rounded-3xl border border-slate-200 bg-white p-6 sm:col-span-2">
+            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+              <div>
+                <p className="text-base font-bold text-slate-900">Donor availability</p>
+                <p className="mt-1 text-slate-600">
+                  {isAvailable
+                    ? 'You appear in the pseudonymous donor directory (blood group and city only).'
+                    : 'You are hidden from the donor directory.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={isAvailable}
+                onClick={toggleAvailability}
+                disabled={availabilitySaving || !profile?.blood_group}
+                className={`inline-flex shrink-0 items-center gap-2 rounded-lg px-5 py-2.5 text-xs font-bold transition disabled:opacity-60 ${isAvailable ? 'bg-emerald-700 text-white hover:bg-emerald-800' : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'}`}
+              >
+                {availabilitySaving ? 'Saving…' : isAvailable ? 'Available — tap to hide' : 'Unavailable — tap to list me'}
+              </button>
+            </div>
+            {!profile?.blood_group ? <p className="text-xs text-amber-800">A confirmed blood group is needed before you can be listed.</p> : null}
+          </div>
+        </div>
+
+        <form onSubmit={handleSave} className="mt-8 space-y-6 border-t border-slate-100 pt-6" noValidate>
+          <fieldset className="space-y-4 rounded-3xl bg-slate-50 p-6" disabled={!editing || saving}>
+            <legend className="sr-only">Address and location</legend>
             <div className="flex items-center justify-between">
-              <span className="font-bold text-slate-800 text-base">Address & Location Details</span>
+              <p className="text-base font-bold text-slate-800" aria-hidden="true">Address and location</p>
               {editing && (
-                <button
-                  type="button"
-                  onClick={handleGPSDetect}
-                  className="flex items-center gap-1.5 rounded-full bg-red-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-red-700 transition"
-                >
-                  <MapPin size={12} /> Detect Location (GPS)
+                <button type="button" onClick={handleGPSDetect} disabled={locating} className="flex items-center gap-1.5 rounded-full bg-red-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-sm transition hover:bg-red-700 disabled:opacity-60">
+                  <MapPin size={12} aria-hidden="true" /> {locating ? 'Detecting…' : 'Detect my city'}
                 </button>
               )}
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-3">
-              <label className="block sm:col-span-3 space-y-1">
-                <span className="text-xs text-slate-500 font-semibold">Address Line 1</span>
-                <input
-                  type="text"
-                  value={addressLine1}
-                  disabled={!editing}
-                  onChange={(e) => setAddressLine1(e.target.value)}
-                  placeholder="Street address, building, landmark"
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 outline-none transition focus:border-red-500 disabled:opacity-75 disabled:bg-transparent"
-                />
+            <div className="grid gap-4 text-sm sm:grid-cols-3">
+              <label className="block space-y-1 sm:col-span-3">
+                <span className="text-xs font-semibold text-slate-600">Address line 1 (private, optional)</span>
+                <input type="text" value={draft.addressLine1} maxLength={200} autoComplete="address-line1" onChange={(e) => setField('addressLine1', e.target.value)} placeholder="Street address, building, landmark" className={`${fieldClass} disabled:bg-transparent disabled:opacity-80`} />
               </label>
 
               {editing ? (
-                <>
-                  <label className="block space-y-1">
-                    <span className="text-xs text-slate-500 font-semibold">State</span>
-                    <select
-                      value={state}
-                      onChange={(e) => {
-                        const s = e.target.value
-                        setState(s)
-                        const districts = STATES_AND_DISTRICTS[s] || []
-                        if (districts.length > 0) {
-                          setCity(districts[0])
-                        } else {
-                          setCity('')
-                        }
-                      }}
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 outline-none transition focus:border-red-500"
-                    >
-                      <option value="">Select State</option>
-                      {ALL_STATES.map((s) => (
-                        <option key={s} value={s}>{s}</option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label className="block space-y-1">
-                    <span className="text-xs text-slate-500 font-semibold">City</span>
-                    {STATES_AND_DISTRICTS[state] ? (
-                      <div className="space-y-2">
-                        <select
-                          value={STATES_AND_DISTRICTS[state].includes(city) ? city : 'Other'}
-                          onChange={(e) => {
-                            const val = e.target.value
-                            if (val === 'Other') {
-                              setCity('Other')
-                            } else {
-                              setCity(val)
-                            }
-                          }}
-                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 outline-none transition focus:border-red-500"
-                        >
-                          {STATES_AND_DISTRICTS[state].map((c) => (
-                            <option key={c} value={c}>{c}</option>
-                          ))}
-                          <option value="Other">Other / Type manually</option>
-                        </select>
-                        {(!STATES_AND_DISTRICTS[state].includes(city) || city === 'Other') && (
-                          <input
-                            type="text"
-                            value={city === 'Other' ? '' : city}
-                            onChange={(e) => setCity(e.target.value)}
-                            placeholder="Type custom city/district"
-                            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 outline-none transition focus:border-red-500"
-                          />
-                        )}
-                      </div>
-                    ) : (
-                      <input
-                        type="text"
-                        value={city}
-                        onChange={(e) => setCity(e.target.value)}
-                        placeholder="Type city manually"
-                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 outline-none transition focus:border-red-500"
-                      />
-                    )}
-                  </label>
-                </>
+                <label className="block space-y-1">
+                  <span className="text-xs font-semibold text-slate-600">State</span>
+                  <select value={stateOptions.includes(draft.state) ? draft.state : ''} onChange={(e) => { const s = e.target.value; setManualCity(false); setDraft((c) => ({ ...c, state: s, city: '' })) }} className={fieldClass}>
+                    <option value="">{draft.state && !stateOptions.includes(draft.state) ? draft.state : 'Select state'}</option>
+                    {stateOptions.map((s) => <option key={s} value={s}>{s}</option>)}
+                  </select>
+                </label>
               ) : (
-                <>
-                  <label className="block space-y-1">
-                    <span className="text-xs text-slate-500 font-semibold">City</span>
-                    <input
-                      type="text"
-                      value={city}
-                      disabled
-                      className="w-full rounded-xl border border-slate-200 bg-transparent px-3 py-2.5 outline-none opacity-75"
-                    />
-                  </label>
-
-                  <label className="block space-y-1">
-                    <span className="text-xs text-slate-500 font-semibold">State</span>
-                    <input
-                      type="text"
-                      value={state}
-                      disabled
-                      className="w-full rounded-xl border border-slate-200 bg-transparent px-3 py-2.5 outline-none opacity-75"
-                    />
-                  </label>
-                </>
+                <ReadOnly label="State" value={profile?.state} />
               )}
 
-              <label className="block space-y-1 sm:col-span-3 md:col-span-1">
-                <span className="text-xs text-slate-500 font-semibold">Country</span>
-                <input
-                  type="text"
-                  value={country}
-                  disabled={!editing}
-                  onChange={(e) => setCountry(e.target.value)}
-                  placeholder="Enter country"
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 outline-none transition focus:border-red-500 disabled:opacity-75 disabled:bg-transparent"
-                />
-              </label>
+              {editing ? (
+                <div className="space-y-2">
+                  <label className="block space-y-1">
+                    <span className="text-xs font-semibold text-slate-600">City</span>
+                    {districts ? (
+                      <select value={typingCity ? 'Other' : draft.city} onChange={(e) => { const value = e.target.value; setManualCity(value === 'Other'); setField('city', value === 'Other' ? '' : value) }} className={fieldClass}>
+                        <option value="">Select city</option>
+                        {districts.map((c) => <option key={c} value={c}>{c}</option>)}
+                        <option value="Other">Other / type manually</option>
+                      </select>
+                    ) : (
+                      <input type="text" value={draft.city} maxLength={80} onChange={(e) => setField('city', e.target.value)} placeholder="Type your city" className={fieldClass} />
+                    )}
+                  </label>
+                  {typingCity ? (
+                    <input type="text" aria-label="City name" value={draft.city} maxLength={80} onChange={(e) => setField('city', e.target.value)} placeholder="Type your city" className={fieldClass} />
+                  ) : null}
+                </div>
+              ) : (
+                <ReadOnly label="City" value={profile?.city} />
+              )}
+
+              {editing ? (
+                <label className="block space-y-1">
+                  <span className="text-xs font-semibold text-slate-600">Country</span>
+                  <input type="text" value={draft.country} maxLength={80} autoComplete="country-name" onChange={(e) => setField('country', e.target.value)} className={fieldClass} />
+                </label>
+              ) : (
+                <ReadOnly label="Country" value={profile?.country} />
+              )}
             </div>
+          </fieldset>
+
+          <div>
+            <label htmlFor="profile-notes" className="block text-sm font-bold text-slate-700">Private notes for partner coordinators (optional)</label>
+            <p className="mt-1 text-xs text-slate-600">Visible only to you and the partner team. Do not include medical records.</p>
+            <textarea
+              id="profile-notes"
+              value={editing ? draft.bio : profile?.additional_info || ''}
+              disabled={!editing || saving}
+              onChange={(event) => setField('bio', event.target.value)}
+              rows="4"
+              maxLength={1000}
+              placeholder="For example, the best days for you to donate."
+              className="mt-3 w-full rounded-3xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-red-500 focus:ring-2 focus:ring-red-100 disabled:opacity-80"
+            />
           </div>
 
-          <div className="rounded-3xl bg-slate-50 p-6 space-y-1">
-            <p className="text-slate-500">Contact Mobile</p>
-            <p className="font-bold text-slate-900 text-base">{profile?.phone_number || 'N/A'}</p>
-          </div>
-          <div className="rounded-3xl bg-slate-50 p-6 space-y-1">
-            <p className="text-slate-500">Donation Availability</p>
-            <p className="font-bold text-slate-900 text-base">{profile?.availability || 'Available'}</p>
-          </div>
-        </div>
-
-        {/* Biography Notes */}
-        <div className="mt-8 border-t border-slate-100 pt-6">
-          <label className="block text-sm font-bold text-slate-700">Biography / Donation Notes</label>
-          <textarea
-            value={bio}
-            disabled={!editing}
-            onChange={(event) => setBio(event.target.value)}
-            rows="4"
-            placeholder="Introduce yourself, list any travel history or health summaries for other members..."
-            className="mt-3 w-full rounded-3xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-red-500 disabled:opacity-80 focus:ring-2 focus:ring-red-100"
-          />
-          
           {editing && (
-            <button
-              type="button"
-              onClick={handleSave}
-              className="mt-5 rounded-full bg-red-600 px-6 py-3 text-xs font-bold text-white shadow-sm hover:bg-red-700 transition"
-            >
-              Save Profile changes
-            </button>
+            <div className="flex flex-wrap gap-3">
+              <button type="submit" disabled={saving} className="rounded-lg bg-red-600 px-6 py-3 text-xs font-bold text-white shadow-sm transition hover:bg-red-700 disabled:opacity-60">
+                {saving ? 'Saving…' : 'Save changes'}
+              </button>
+              <button type="button" disabled={saving} onClick={() => { setEditing(false); setDraft(draftFrom(profile)) }} className="rounded-lg border border-slate-200 bg-white px-6 py-3 text-xs font-bold text-slate-700 hover:bg-slate-50">
+                Cancel
+              </button>
+            </div>
           )}
-        </div>
+        </form>
       </section>
+    </div>
+  )
+}
+
+function ReadOnly({ label, value }) {
+  return (
+    <div className="space-y-1">
+      <p className="text-xs font-semibold text-slate-600">{label}</p>
+      <p className="rounded-xl border border-transparent px-3 py-2.5 text-sm font-semibold text-slate-900">{value || '—'}</p>
     </div>
   )
 }
