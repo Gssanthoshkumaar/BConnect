@@ -252,7 +252,7 @@ provider (optional), and the CSP host in `vercel.json`.
 | Suite | Command | Result (2026-11-24) |
 | --- | --- | --- |
 | Lint | `npm run lint` | Clean |
-| Unit, component, accessibility | `npm run test:run` | 81 / 81 passing (12 files, axe on 9 pages) |
+| Unit, component, accessibility | `npm run test:run` | 88 / 88 passing (14 files, axe on 11 pages) |
 | Migration structure | `npm run verify:migrations` | 6 / 6 verified |
 | Vercel configuration | `npm run verify:vercel` | 22 / 22 checks; `vercel.json` valid against Vercel's schema |
 | Database behaviour (migrations) | `npm run test:db` | 74 / 74 checks passing |

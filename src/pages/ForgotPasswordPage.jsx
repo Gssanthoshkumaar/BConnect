@@ -1,14 +1,16 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { isSupabaseConfigured, supabase } from '../lib/supabaseClient'
 import { emailPattern } from '../lib/validation'
-import Toast from '../components/Toast'
-import BrandLogo from '../components/BrandLogo'
-import { Mail, ArrowLeft } from 'lucide-react'
+import AuthCard from '../components/AuthCard'
+import { Field } from '../components/AuthFields'
+import { ArrowLeft } from 'lucide-react'
 
 export default function ForgotPasswordPage() {
+  const navigate = useNavigate()
   const [email, setEmail] = useState('')
   const [loading, setLoading] = useState(false)
+  const [invalid, setInvalid] = useState(false)
   const [notice, setNotice] = useState({ type: 'info', message: '' })
 
   const handleReset = async (event) => {
@@ -17,9 +19,12 @@ export default function ForgotPasswordPage() {
     setNotice({ type: 'info', message: '' })
     const address = email.trim().toLowerCase()
     if (!emailPattern.test(address)) {
+      setInvalid(true)
       setNotice({ type: 'error', message: 'Enter a valid email address.' })
+      document.getElementById('forgot-email')?.focus()
       return
     }
+    setInvalid(false)
     setLoading(true)
 
     try {
@@ -51,50 +56,61 @@ export default function ForgotPasswordPage() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-[radial-gradient(circle_at_top,_rgba(254,242,242,0.95),_rgba(248,250,252,1))] p-6 text-slate-900">
-      <Toast message={notice.message} type={notice.type} onDismiss={() => setNotice({ type: 'info', message: '' })} />
+    <AuthCard>
+      <button
+        type="button"
+        onClick={() => navigate('/login')}
+        className="inline-flex w-fit items-center gap-1.5 rounded-md py-1 text-sm font-medium text-slate-900 transition hover:text-red-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600"
+      >
+        <ArrowLeft size={16} aria-hidden="true" /> Back to login
+      </button>
 
-      <main className="w-full max-w-[460px] space-y-6 rounded-2xl border border-slate-200 bg-white p-8 shadow-[0_20px_60px_-15px_rgba(0,0,0,0.15)] sm:p-10">
-        <div className="flex flex-col items-center space-y-3 text-center">
-          <BrandLogo size={48} showText={false} />
-          <div>
-            <p className="text-xs font-bold uppercase tracking-wider text-red-700">Account security</p>
-            <h1 className="mt-1 text-2xl font-extrabold text-slate-900 sm:text-3xl">Forgot password?</h1>
-          </div>
-          <p className="max-w-sm text-sm text-slate-600">
-            Enter the email you registered with and we will send a link to reset your password.
+      <p className="mt-4 text-base text-slate-900 md:mt-6 md:text-lg short:mt-2">Forgot your password?</p>
+      <h1 className="mt-1 font-serif text-[2.05rem] font-normal leading-[1.06] tracking-[-0.01em] text-slate-950 sm:text-[2.6rem] md:text-[clamp(1.9rem,3.5vw,2.9rem)] short:md:text-[clamp(1.9rem,3.2vw,2.4rem)]">
+        <span className="whitespace-nowrap">Let&apos;s Get You</span><br /><span className="whitespace-nowrap">Back In</span>
+      </h1>
+      <p className="mt-3 text-sm text-slate-700">Enter the email you registered with. We&apos;ll send a link to choose a new password.</p>
+
+      <form onSubmit={handleReset} className="mt-5 space-y-3 md:mt-6 short:mt-4" noValidate>
+        <Field
+          id="forgot-email"
+          label="Email address"
+          type="email"
+          autoComplete="email"
+          value={email}
+          onChange={(e) => { setEmail(e.target.value); if (invalid) setInvalid(false) }}
+          invalid={invalid}
+          describedBy={notice.message ? 'forgot-notice' : undefined}
+        />
+
+        {notice.message ? (
+          <p
+            id="forgot-notice"
+            role={notice.type === 'error' ? 'alert' : 'status'}
+            className={`rounded-lg px-3 py-2 text-sm ${notice.type === 'error' ? 'bg-red-50 font-medium text-red-800' : 'bg-emerald-50 text-emerald-900'}`}
+          >
+            {notice.message}
           </p>
-        </div>
+        ) : null}
 
-        <form onSubmit={handleReset} className="space-y-4" noValidate>
-          <div className="space-y-1.5">
-            <label htmlFor="forgot-email" className="block text-xs font-bold text-slate-700">Email address</label>
-            <div className="relative">
-              <Mail size={16} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
-              <input
-                id="forgot-email"
-                type="email"
-                autoComplete="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@example.com"
-                className="block w-full rounded-2xl border border-slate-200 bg-white py-3.5 pl-11 pr-4 text-sm text-slate-900 outline-none transition focus:border-red-500 focus:ring-2 focus:ring-red-100"
-              />
-            </div>
-          </div>
+        <button
+          type="submit"
+          disabled={loading}
+          className="h-12 w-full rounded-xl bg-red-600 text-[15px] font-semibold text-white transition hover:bg-red-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600 focus-visible:ring-offset-2 focus-visible:ring-offset-paper disabled:cursor-not-allowed disabled:opacity-60 short:h-11"
+        >
+          {loading ? 'Sending link…' : 'Send reset link'}
+        </button>
+      </form>
 
-          <button type="submit" disabled={loading} className="w-full rounded-full bg-red-600 py-3.5 text-sm font-bold text-white shadow-sm transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50">
-            {loading ? 'Sending link…' : 'Send reset link'}
-          </button>
-        </form>
+      <p className="mt-4 text-center text-sm text-slate-700 short:mt-3">
+        Remembered it? <Link to="/login" className="font-semibold text-red-700 underline-offset-4 hover:underline">Log in</Link>
+        <span aria-hidden="true" className="mx-2 text-slate-400">·</span>
+        New here? <Link to="/register" className="font-semibold text-red-700 underline-offset-4 hover:underline">Sign up</Link>
+      </p>
 
-        <div className="border-t border-slate-100 pt-4 text-center">
-          <Link to="/login" className="inline-flex items-center gap-1.5 text-sm font-bold text-red-700 transition hover:text-red-800">
-            <ArrowLeft size={14} aria-hidden="true" /> Back to login
-          </Link>
-        </div>
-      </main>
-    </div>
+      <p className="mt-auto pt-4 text-center text-xs leading-5 text-slate-600 short:pt-3">
+        Reset links expire after a short time and work once. Read our <Link to="/privacy" className="font-medium text-slate-800 underline underline-offset-2 hover:text-red-700">Privacy Policy</Link> and <Link to="/terms" className="font-medium text-slate-800 underline underline-offset-2 hover:text-red-700">Terms of Use</Link>.
+      </p>
+    </AuthCard>
   )
 }

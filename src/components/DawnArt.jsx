@@ -31,7 +31,11 @@ export default function DawnArt({ className = '', scale = 1, density = 170 }) {
       const ratio = Math.min(window.devicePixelRatio || 1, 2) * scale
       const width = Math.max(1, Math.round(rect.width * ratio))
       const height = Math.max(1, Math.round(rect.height * ratio))
-      if (`${width}x${height}` === painted) return
+      if (`${width}x${height}` === painted) {
+        // Same size: keep going if a resize callback interrupted the painting.
+        if (strokes) work()
+        return
+      }
       painted = `${width}x${height}`
       canvas.width = width
       canvas.height = height

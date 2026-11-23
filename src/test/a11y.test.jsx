@@ -10,6 +10,8 @@ import ProfilePage from '../pages/ProfilePage.jsx'
 import NotificationsPage from '../pages/NotificationsPage.jsx'
 import LoginPage from '../pages/LoginPage.jsx'
 import RegisterPage from '../pages/RegisterPage.jsx'
+import ForgotPasswordPage from '../pages/ForgotPasswordPage.jsx'
+import ResetPasswordPage from '../pages/ResetPasswordPage.jsx'
 import SettingsPage from '../pages/SettingsPage.jsx'
 import LegalPage from '../pages/LegalPage.jsx'
 import LocationPermissionModal from '../components/LocationPermissionModal.jsx'
@@ -40,6 +42,8 @@ const cases = [
   // (/login itself is a placeholder route in renderWithAuth, so use another path.)
   ['login', <LoginPage key="lg" />, '/sign-in', 'signed-out'],
   ['register', <RegisterPage key="rg" />, '/register', 'signed-out'],
+  ['forgot password', <ForgotPasswordPage key="fp" />, '/forgot-password', 'signed-out'],
+  ['reset password', <ResetPasswordPage key="rp" />, '/reset-password', 'signed-out'],
 ]
 
 describe('accessibility (axe-core)', () => {

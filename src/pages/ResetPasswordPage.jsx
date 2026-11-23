@@ -3,9 +3,15 @@ import { Link, useNavigate } from 'react-router-dom'
 import { endPasswordRecovery, isPasswordRecovery, isSupabaseConfigured, supabase } from '../lib/supabaseClient'
 import { MIN_PASSWORD_LENGTH } from '../lib/validation'
 import { friendlyError } from '../lib/utils'
-import Toast from '../components/Toast'
-import BrandLogo from '../components/BrandLogo'
-import { KeyRound, Eye, EyeOff } from 'lucide-react'
+import AuthCard from '../components/AuthCard'
+import { Field } from '../components/AuthFields'
+import { ArrowLeft, Eye, EyeOff } from 'lucide-react'
+
+const noticeStyle = {
+  error: 'bg-red-50 font-medium text-red-800',
+  success: 'bg-emerald-50 text-emerald-900',
+  warning: 'bg-amber-50 text-amber-900',
+}
 
 export default function ResetPasswordPage() {
   const navigate = useNavigate()
@@ -13,7 +19,10 @@ export default function ResetPasswordPage() {
   const [confirmPassword, setConfirmPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [invalid, setInvalid] = useState('')
+  // Without Supabase (preview mode) the form is shown for layout only.
   const [hasRecoverySession, setHasRecoverySession] = useState(!isSupabaseConfigured)
+  const [checking, setChecking] = useState(isSupabaseConfigured)
   const [notice, setNotice] = useState({ type: 'info', message: '' })
   const redirectTimer = useRef(null)
 
@@ -21,14 +30,17 @@ export default function ResetPasswordPage() {
     if (!isSupabaseConfigured) return undefined
     let active = true
     // The SDK exchanges the link's token (hash or ?code=) for a session on load;
-    // getSession() waits for that. Only a recovery session unlocks the form.
+    // getSession() waits for that. Only a recovery session unlocks the form,
+    // never an ordinary signed-in session.
     supabase.auth.getSession().then(({ data }) => {
       if (!active) return
+      setChecking(false)
       if (data?.session && isPasswordRecovery()) setHasRecoverySession(true)
       else setNotice({ type: 'warning', message: 'This reset link is missing or has expired. Request a new link to continue.' })
     })
     const { data: listener } = supabase.auth.onAuthStateChange((event) => {
       if (event === 'PASSWORD_RECOVERY') {
+        setChecking(false)
         setHasRecoverySession(true)
         setNotice({ type: 'info', message: '' })
       }
@@ -40,21 +52,28 @@ export default function ResetPasswordPage() {
     }
   }, [])
 
+  const fail = (field, message) => {
+    setInvalid(field)
+    setNotice({ type: 'error', message })
+    document.getElementById(field)?.focus()
+  }
+
   const handleUpdatePassword = async (event) => {
     event.preventDefault()
     if (loading) return
     setNotice({ type: 'info', message: '' })
 
     if (password.length < MIN_PASSWORD_LENGTH) {
-      setNotice({ type: 'error', message: `Use at least ${MIN_PASSWORD_LENGTH} characters.` })
+      fail('new-password', `Use at least ${MIN_PASSWORD_LENGTH} characters.`)
       return
     }
     if (password !== confirmPassword) {
-      setNotice({ type: 'error', message: 'Passwords do not match.' })
+      fail('confirm-password', 'Passwords do not match.')
       return
     }
-
+    setInvalid('')
     setLoading(true)
+
     if (!isSupabaseConfigured) {
       setNotice({ type: 'success', message: 'Preview mode: no password was changed.' })
       setLoading(false)
@@ -67,7 +86,7 @@ export default function ResetPasswordPage() {
       // The reset link is spent: the form must not be reusable in this tab.
       endPasswordRecovery()
       setHasRecoverySession(false)
-      setNotice({ type: 'success', message: 'Password updated. Redirecting you to your dashboard…' })
+      setNotice({ type: 'success', message: 'Password updated. Taking you to your dashboard…' })
       redirectTimer.current = setTimeout(() => navigate('/dashboard'), 2000)
     } catch (err) {
       console.error('Password reset update error:', err)
@@ -78,53 +97,94 @@ export default function ResetPasswordPage() {
     }
   }
 
-  const inputClass = 'block w-full rounded-2xl border border-slate-200 bg-white py-3.5 pl-11 pr-11 text-sm text-slate-900 outline-none transition focus:border-red-500 focus:ring-2 focus:ring-red-100'
+  const describedBy = (field) => [field === 'new-password' ? 'reset-hint' : null, invalid === field ? 'reset-notice' : null].filter(Boolean).join(' ') || undefined
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-[radial-gradient(circle_at_top,_rgba(254,242,242,0.95),_rgba(248,250,252,1))] p-6 text-slate-900">
-      <Toast message={notice.message} type={notice.type} onDismiss={() => setNotice({ type: 'info', message: '' })} />
+    <AuthCard>
+      <button
+        type="button"
+        onClick={() => navigate('/login')}
+        className="inline-flex w-fit items-center gap-1.5 rounded-md py-1 text-sm font-medium text-slate-900 transition hover:text-red-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600"
+      >
+        <ArrowLeft size={16} aria-hidden="true" /> Back to login
+      </button>
 
-      <main className="w-full max-w-[460px] space-y-6 rounded-2xl border border-slate-200 bg-white p-8 shadow-[0_20px_60px_-15px_rgba(0,0,0,0.15)] sm:p-10">
-        <div className="flex flex-col items-center space-y-3 text-center">
-          <BrandLogo size={48} showText={false} />
-          <div>
-            <p className="text-xs font-bold uppercase tracking-wider text-red-700">Create new password</p>
-            <h1 className="mt-1 text-2xl font-extrabold text-slate-900 sm:text-3xl">Reset password</h1>
-          </div>
-          <p className="max-w-sm text-sm text-slate-600">Choose a new password of at least {MIN_PASSWORD_LENGTH} characters.</p>
-        </div>
+      <p className="mt-4 text-base text-slate-900 md:mt-6 md:text-lg short:mt-2">Almost there</p>
+      <h1 className="mt-1 font-serif text-[2.05rem] font-normal leading-[1.06] tracking-[-0.01em] text-slate-950 sm:text-[2.6rem] md:text-[clamp(1.9rem,3.5vw,2.9rem)] short:md:text-[clamp(1.9rem,3.2vw,2.4rem)]">
+        <span className="whitespace-nowrap">Choose a New</span><br /><span className="whitespace-nowrap">Password</span>
+      </h1>
 
-        {hasRecoverySession ? (
-          <form onSubmit={handleUpdatePassword} className="space-y-4" noValidate>
-            <div className="space-y-1.5">
-              <label htmlFor="new-password" className="block text-xs font-bold text-slate-700">New password</label>
-              <div className="relative">
-                <KeyRound size={16} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
-                <input id="new-password" type={showPassword ? 'text' : 'password'} autoComplete="new-password" required value={password} onChange={(e) => setPassword(e.target.value)} className={inputClass} />
-                <button type="button" aria-label={showPassword ? 'Hide passwords' : 'Show passwords'} aria-pressed={showPassword} onClick={() => setShowPassword(!showPassword)} className="absolute inset-y-0 right-0 flex items-center pr-4 text-slate-500 hover:text-slate-700">
-                  {showPassword ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
-                </button>
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <label htmlFor="confirm-password" className="block text-xs font-bold text-slate-700">Confirm new password</label>
-              <div className="relative">
-                <KeyRound size={16} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
-                <input id="confirm-password" type={showPassword ? 'text' : 'password'} autoComplete="new-password" required value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} className={inputClass} />
-              </div>
-            </div>
-
-            <button type="submit" disabled={loading} className="w-full rounded-full bg-red-600 py-3.5 text-sm font-bold text-white shadow-sm transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50">
-              {loading ? 'Updating password…' : 'Save new password'}
+      {checking ? (
+        <p role="status" className="mt-6 text-sm text-slate-700">Checking your reset link…</p>
+      ) : hasRecoverySession ? (
+        <form onSubmit={handleUpdatePassword} className="mt-5 space-y-3 md:mt-6 short:mt-4" noValidate>
+          <Field
+            id="new-password"
+            label="New password"
+            type={showPassword ? 'text' : 'password'}
+            autoComplete="new-password"
+            value={password}
+            onChange={(e) => { setPassword(e.target.value); if (invalid === 'new-password') setInvalid('') }}
+            invalid={invalid === 'new-password'}
+            describedBy={describedBy('new-password')}
+          >
+            <button
+              type="button"
+              aria-label={showPassword ? 'Hide passwords' : 'Show passwords'}
+              aria-pressed={showPassword}
+              onClick={() => setShowPassword((v) => !v)}
+              className="absolute inset-y-0 right-0 flex w-12 items-center justify-center rounded-r-xl text-slate-600 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600"
+            >
+              {showPassword ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
             </button>
-          </form>
-        ) : (
-          <div className="text-center">
-            <Link to="/forgot-password" className="inline-flex rounded-lg bg-red-600 px-6 py-3 text-sm font-bold text-white hover:bg-red-700">Request a new link</Link>
-          </div>
-        )}
-      </main>
-    </div>
+          </Field>
+          <Field
+            id="confirm-password"
+            label="Confirm new password"
+            type={showPassword ? 'text' : 'password'}
+            autoComplete="new-password"
+            value={confirmPassword}
+            onChange={(e) => { setConfirmPassword(e.target.value); if (invalid === 'confirm-password') setInvalid('') }}
+            invalid={invalid === 'confirm-password'}
+            describedBy={describedBy('confirm-password')}
+          />
+          <p id="reset-hint" className="text-xs text-slate-600">At least {MIN_PASSWORD_LENGTH} characters. Use a password you don&apos;t use anywhere else.</p>
+
+          {notice.message ? (
+            <p id="reset-notice" role={notice.type === 'error' ? 'alert' : 'status'} className={`rounded-lg px-3 py-2 text-sm ${noticeStyle[notice.type] || noticeStyle.warning}`}>
+              {notice.message}
+            </p>
+          ) : null}
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="h-12 w-full rounded-xl bg-red-600 text-[15px] font-semibold text-white transition hover:bg-red-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600 focus-visible:ring-offset-2 focus-visible:ring-offset-paper disabled:cursor-not-allowed disabled:opacity-60 short:h-11"
+          >
+            {loading ? 'Saving…' : 'Save new password'}
+          </button>
+        </form>
+      ) : (
+        <div className="mt-5 space-y-3 md:mt-6">
+          {notice.message ? (
+            <p id="reset-notice" role={notice.type === 'error' ? 'alert' : 'status'} className={`rounded-lg px-3 py-2 text-sm ${noticeStyle[notice.type] || noticeStyle.warning}`}>
+              {notice.message}
+            </p>
+          ) : null}
+          {notice.type !== 'success' ? (
+            <Link
+              to="/forgot-password"
+              className="flex h-12 w-full items-center justify-center rounded-xl bg-red-600 text-[15px] font-semibold text-white transition hover:bg-red-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600 focus-visible:ring-offset-2 focus-visible:ring-offset-paper short:h-11"
+            >
+              Request a new link
+            </Link>
+          ) : null}
+        </div>
+      )}
+
+      <p className="mt-auto pt-6 text-center text-xs leading-5 text-slate-600 short:pt-4">
+        Didn&apos;t ask to reset your password? You can ignore the email; your password stays the same. See our <Link to="/privacy" className="font-medium text-slate-800 underline underline-offset-2 hover:text-red-700">Privacy Policy</Link>.
+      </p>
+    </AuthCard>
   )
 }
