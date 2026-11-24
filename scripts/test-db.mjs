@@ -302,7 +302,24 @@ const directory = await asUser(U8, () => db.query(`select user_id from public.do
 directory.rows.length === 0 ? ok('password-only session cannot browse the directory either') : fail('password-only session cannot browse the directory either', directory.rows.length)
 const withCode = await asUser(U8, () => db.query(`select id from public.profiles where id = '${U8}'`), { aal: 'aal2' })
 withCode.rows.length === 1 ? ok('the same account sees its data after the code') : fail('the same account sees its data after the code', withCode.rows.length)
+await expectError('password-only session cannot create a request', () => asUser(U8, () => call({ hospital: 'Eight Hospital' })), /two-step verification code/)
+await expectOk('the same account can create a request after the code', () => asUser(U8, () => call({ hospital: 'Eight Hospital' }), { aal: 'aal2' }))
+await db.exec(`delete from public.blood_requests where requester_id = '${U8}'`)
 await expectOk('account with the code can delete itself', () => asUser(U8, () => db.query(`select public.delete_my_account()`), { aal: 'aal2' }))
+
+// Request history a partner has reviewed is never erased by self-service deletion
+const U9 = '99999999-9999-9999-9999-999999999999'
+await db.exec(`insert into auth.users (id, email) values ('${U9}', 'nine@example.test')`)
+await asUser(U9, () => db.query(`insert into public.profiles (id, email, full_name, blood_group, city) values ('${U9}', 'nine@example.test', 'Nine', 'O-', 'Vellore')`))
+const r9 = await asUser(U9, () => call({ hospital: 'Nine Hospital' }))
+await asCoord(() => db.query(`update public.blood_requests set status = 'REVIEWED' where id = '${r9.rows[0].id}'`))
+await asCoord(() => db.query(`update public.blood_requests set status = 'CANCELLED' where id = '${r9.rows[0].id}'`))
+await expectError('deletion refused once a partner has reviewed a request', () => asUser(U9, () => db.query(`select public.delete_my_account()`)), /partner hospital has records/)
+const kept = await db.query(`select
+  (select count(*) from auth.users where id = '${U9}')::int as identity,
+  (select count(*) from public.blood_requests where id = '${r9.rows[0].id}')::int as request,
+  (select count(*) from public.request_audit_log where blood_request_id = '${r9.rows[0].id}')::int as audit`)
+kept.rows[0].identity === 1 && kept.rows[0].request === 1 && kept.rows[0].audit >= 3 ? ok('reviewed request and its audit trail are kept') : fail('reviewed request and its audit trail are kept', JSON.stringify(kept.rows[0]))
 
 console.log(failures ? `\n${failures} FAILED` : '\nALL DATABASE CHECKS PASSED')
 process.exit(failures ? 1 : 0)

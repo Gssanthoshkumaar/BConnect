@@ -65,6 +65,8 @@ const migrations = [
       'function public.session_meets_mfa()',
       'as restrictive for all to authenticated',
       'auth.mfa_factors',
+      'function public.create_pilot_request(',
+      'a partner hospital has records of a request you made',
     ],
     forbidden: ['using (true)', 'grant all', 'to anon', 'drop policy', 'drop table'],
   },

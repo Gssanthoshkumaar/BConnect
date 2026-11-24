@@ -185,10 +185,10 @@ session.
 
 | Function | Kind | Role |
 | --- | --- | --- |
-| `create_pilot_request(...)` | RPC (authenticated) | Validates every field, 5/hour limit, 10-minute duplicate check, idempotency key, writes consent + request atomically |
+| `create_pilot_request(...)` | RPC (authenticated) | Two-step check, validates every field, 5/hour limit, 10-minute duplicate check, idempotency key, writes consent + request atomically |
 | `coordinator_match_ready(uuid)` | RPC (authenticated) | Tells a coordinator whether protected approvals exist |
 | `export_my_data()` | RPC (authenticated) | Everything held about the user as JSON (never the other party's phone) |
-| `delete_my_account()` | RPC (authenticated) | Erases the user; refuses while a request or match is in progress or the user is an active coordinator |
+| `delete_my_account()` | RPC (authenticated) | Erases the user; refuses while a request or match is in progress, the user is an active coordinator, or a partner has reviewed one of their requests (that history is kept) |
 | `is_active_coordinator(uuid)` | Access helper | Active membership **and** a two-step (`aal2`) session |
 | `session_meets_mfa()` | Access helper | False for a password-only session of an account with two-step |
 | `is_valid_blood_group(text)` | Helper | The eight ABO/Rh groups |
@@ -315,8 +315,8 @@ Other configuration: Supabase Auth URL configuration, Google provider
 | Unit, component, accessibility | `npm run test:run` | 107 / 107 passing (19 files; axe on 12 screens) |
 | Migration structure | `npm run verify:migrations` | 7 / 7 verified |
 | Vercel configuration | `npm run verify:vercel` | 24 / 24 checks |
-| Database behaviour (migrations) | `npm run test:db` | 99 / 99 checks passing, allowed and denied cases as real users |
-| Single-file schema parity | `npm run test:all-in-one` | Identical in 10 catalog areas; re-runnable; 87 / 87 DB checks on it |
+| Database behaviour (migrations) | `npm run test:db` | 103 / 103 checks passing, allowed and denied cases as real users |
+| Single-file schema parity | `npm run test:all-in-one` | Identical in 10 catalog areas; re-runnable; 91 / 91 DB checks on it |
 | Build | `npm run build` | Passing |
 | Browser (end to end) | `npm run test:e2e` | 22 / 22 passing (11 flows × laptop 1280×610 and phone 375×667), fake Supabase |
 | Dependency audit | `npm audit` | 0 vulnerabilities |

@@ -4,15 +4,16 @@
 --     user, as one JSON document (Digital Personal Data Protection Act 2023:
 --     right to a summary of personal data).
 --   * delete_my_account(): erases the signed-in user and their data (right to
---     erasure). It refuses while live patient care depends on the account:
---     an active coordinator role, a request in progress, or a current match.
+--     erasure). It refuses while live patient care depends on the account
+--     (an active coordinator role, a request in progress, a current match)
+--     and never erases request history a partner has reviewed.
 --   * is_active_coordinator(): every coordinator check now also requires a
 --     session that passed two-step verification (JWT claim aal = aal2), so a
 --     stolen coordinator password alone cannot read or change requests.
 --   * session_meets_mfa(): an account that has an authenticator app set up
 --     can do nothing with a password-only session: a restrictive policy on
---     every user-data table, and the export and delete functions, require the
---     6-digit code first. Accounts without two-step are unaffected.
+--     every user-data table, and the export, delete and request functions,
+--     require the 6-digit code first. Accounts without two-step are unaffected.
 -- Safe to re-run.
 
 -- ---------------------------------------------------------------------------
@@ -150,8 +151,21 @@ begin
   if exists (select 1 from public.blood_requests where assigned_donor_id = uid and status in ('MATCHED', 'CONFIRMED')) then
     raise exception 'You are the matched donor for a request in progress. Ask the partner coordinator to release you first.';
   end if;
+  -- A request a partner has reviewed is part of the partner's records (audit
+  -- log, approvals, released contacts). Self-service deletion never erases
+  -- that history; the partner and the project owner handle such requests.
+  if exists (
+    select 1 from public.blood_requests r
+    where r.requester_id = uid
+      and (r.reviewed_at is not null or r.matched_at is not null or r.fulfilled_at is not null
+           or exists (select 1 from public.match_approvals a where a.blood_request_id = r.id)
+           or exists (select 1 from public.contact_releases c where c.blood_request_id = r.id))
+  ) then
+    raise exception 'A partner hospital has records of a request you made, so your account cannot be deleted here. Contact the partner or B Connect to close it.';
+  end if;
   begin
-    -- Requests first: they reference the consents, which are removed next.
+    -- Only requests no partner has reviewed remain; remove them first, as
+    -- they reference the consents, which are removed next.
     delete from public.blood_requests where requester_id = uid;
     delete from public.request_consents where requester_id = uid;
     -- Removes the sign-in identity; profiles and the rest follow by cascade.
@@ -296,3 +310,123 @@ begin
   end if;
 end;
 $$;
+
+-- ---------------------------------------------------------------------------
+-- Requests also need the two-step code for accounts that have it
+-- ---------------------------------------------------------------------------
+
+create or replace function public.create_pilot_request(
+  p_partner_organization_id uuid,
+  p_patient_name text,
+  p_blood_group text,
+  p_units integer,
+  p_hospital_name text,
+  p_city text,
+  p_required_by timestamptz,
+  p_emergency_level text,
+  p_additional_notes text default null,
+  p_user_agent text default null,
+  p_idempotency_key uuid default null
+)
+returns public.blood_requests
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  caller uuid := auth.uid();
+  existing public.blood_requests;
+  created public.blood_requests;
+  new_consent_id uuid;
+  recent_count integer;
+begin
+  if caller is null then
+    raise exception 'Sign in before creating a request' using errcode = '42501';
+  end if;
+  -- SECURITY DEFINER bypasses the restrictive two-step policies, so check here.
+  if not public.session_meets_mfa() then
+    raise exception 'Enter your two-step verification code first' using errcode = '42501';
+  end if;
+
+  if p_idempotency_key is not null then
+    select * into existing from public.blood_requests
+    where requester_id = caller and idempotency_key = p_idempotency_key;
+    if found then
+      return existing;
+    end if;
+  end if;
+
+  if not exists (select 1 from public.profiles where id = caller) then
+    raise exception 'Complete your profile before creating a request' using errcode = '22023';
+  end if;
+  if not exists (
+    select 1 from public.pilot_organizations
+    where id = p_partner_organization_id and verification_status = 'VERIFIED'
+  ) then
+    raise exception 'Choose a verified pilot partner' using errcode = '22023';
+  end if;
+  if not public.is_valid_blood_group(p_blood_group) then
+    raise exception 'Choose a valid blood group' using errcode = '22023';
+  end if;
+  if p_units is null or p_units < 1 or p_units > 10 then
+    raise exception 'Units must be between 1 and 10' using errcode = '22023';
+  end if;
+  if p_emergency_level is null or p_emergency_level not in ('LOW', 'MEDIUM', 'HIGH', 'CRITICAL') then
+    raise exception 'Choose a valid urgency level' using errcode = '22023';
+  end if;
+  if char_length(btrim(coalesce(p_patient_name, ''))) not between 1 and 80 then
+    raise exception 'Enter a patient reference of up to 80 characters' using errcode = '22023';
+  end if;
+  if char_length(btrim(coalesce(p_hospital_name, ''))) not between 2 and 160 then
+    raise exception 'Enter the hospital or blood-bank name' using errcode = '22023';
+  end if;
+  if char_length(btrim(coalesce(p_city, ''))) not between 2 and 80 then
+    raise exception 'Enter the city' using errcode = '22023';
+  end if;
+  if char_length(coalesce(p_additional_notes, '')) > 500 then
+    raise exception 'Coordination notes are limited to 500 characters' using errcode = '22023';
+  end if;
+  if p_required_by is null or p_required_by <= now() or p_required_by > now() + interval '90 days' then
+    raise exception 'Choose a required date and time within the next 90 days' using errcode = '22023';
+  end if;
+
+  -- Abuse controls: at most 5 new requests per hour per account, and no
+  -- identical open request for the same hospital and blood group in 10 minutes.
+  select count(*) into recent_count from public.blood_requests
+  where requester_id = caller and created_at > now() - interval '1 hour';
+  if recent_count >= 5 then
+    raise exception 'Too many requests in the last hour. Contact the hospital directly.' using errcode = '54000';
+  end if;
+  if exists (
+    select 1 from public.blood_requests
+    where requester_id = caller
+      and blood_group = p_blood_group
+      and lower(btrim(hospital_name)) = lower(btrim(p_hospital_name))
+      and status = 'DRAFT'
+      and created_at > now() - interval '10 minutes'
+  ) then
+    raise exception 'An identical request was submitted a moment ago' using errcode = '23505';
+  end if;
+
+  insert into public.request_consents (requester_id, consent_version, user_agent)
+  values (caller, 'pilot-v1', left(p_user_agent, 300))
+  returning id into new_consent_id;
+
+  insert into public.blood_requests (
+    requester_id, partner_organization_id, consent_id, patient_name, blood_group,
+    units, hospital_name, city, required_by, emergency_level, additional_notes,
+    status, idempotency_key
+  )
+  values (
+    caller, p_partner_organization_id, new_consent_id, btrim(p_patient_name), p_blood_group,
+    p_units, btrim(p_hospital_name), btrim(p_city), p_required_by, p_emergency_level,
+    nullif(btrim(coalesce(p_additional_notes, '')), ''), 'DRAFT', p_idempotency_key
+  )
+  returning * into created;
+
+  return created;
+end;
+$$;
+
+revoke all on function public.create_pilot_request(uuid, text, text, integer, text, text, timestamptz, text, text, text, uuid) from public, anon;
+grant execute on function public.create_pilot_request(uuid, text, text, integer, text, text, timestamptz, text, text, text, uuid) to authenticated;

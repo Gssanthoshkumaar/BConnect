@@ -29,6 +29,7 @@ The migration is intentionally not applied automatically by this repository beca
 ## Privacy requests and two-step resets
 
 - **Data export and deletion** are self-service in Settings → Your data. Deletion is refused while the person has a request in progress, is the matched donor of one, or is an active coordinator: close the request or revoke the membership first, then ask them to retry.
+- **Deletion after a partner reviewed a request** is refused on purpose, so the partner's audit trail, approvals and released contacts are never erased by self-service. Handle these by hand with the partner: decide what the partner must keep, then (with the service role) anonymise the requester's personal fields and delete the account.
 - **Lost authenticator app.** After confirming the person's identity out of band, the project owner removes their factor in the SQL editor: `delete from auth.mfa_factors where user_id = '<user id>';` They can then log in with their password and set up a new app. Coordinators must set it up again before their queue reappears.
 
 ## One-file alternative

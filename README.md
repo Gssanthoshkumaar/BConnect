@@ -62,7 +62,7 @@ Never put a **service-role** key in the front end or in `.env` files that ship t
 | `npm run test:run` | Vitest unit, component and axe accessibility tests (107) |
 | `npm run verify:migrations` | Structural safety checks on every migration |
 | `npm run verify:vercel` | Checks `vercel.json` (build, routing, caching, security headers, CSP ↔ Supabase URL) |
-| `npm run test:db` | Applies all migrations to an in-memory Postgres and tests RLS, grants, triggers and RPCs as real users (99 checks) |
+| `npm run test:db` | Applies all migrations to an in-memory Postgres and tests RLS, grants, triggers and RPCs as real users (103 checks) |
 | `npm run test:all-in-one` | Proves `supabase/supabase_all_in_one.sql` builds the same database, then runs the DB tests against it |
 | `npm run check` | All of the above plus the build — the pre-merge quality gate (also run by CI) |
 | `npm run test:e2e` | Playwright browser tests on the production build at 1280×610 and 375×667, against a fake Supabase (22) |

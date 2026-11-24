@@ -486,6 +486,10 @@ begin
   if caller is null then
     raise exception 'Sign in before creating a request' using errcode = '42501';
   end if;
+  -- SECURITY DEFINER bypasses the restrictive two-step policies, so check here.
+  if not public.session_meets_mfa() then
+    raise exception 'Enter your two-step verification code first' using errcode = '42501';
+  end if;
 
   if p_idempotency_key is not null then
     select * into existing from public.blood_requests
@@ -775,8 +779,21 @@ begin
   if exists (select 1 from public.blood_requests where assigned_donor_id = uid and status in ('MATCHED', 'CONFIRMED')) then
     raise exception 'You are the matched donor for a request in progress. Ask the partner coordinator to release you first.';
   end if;
+  -- A request a partner has reviewed is part of the partner's records (audit
+  -- log, approvals, released contacts). Self-service deletion never erases
+  -- that history; the partner and the project owner handle such requests.
+  if exists (
+    select 1 from public.blood_requests r
+    where r.requester_id = uid
+      and (r.reviewed_at is not null or r.matched_at is not null or r.fulfilled_at is not null
+           or exists (select 1 from public.match_approvals a where a.blood_request_id = r.id)
+           or exists (select 1 from public.contact_releases c where c.blood_request_id = r.id))
+  ) then
+    raise exception 'A partner hospital has records of a request you made, so your account cannot be deleted here. Contact the partner or B Connect to close it.';
+  end if;
   begin
-    -- Requests first: they reference the consents, which are removed next.
+    -- Only requests no partner has reviewed remain; remove them first, as
+    -- they reference the consents, which are removed next.
     delete from public.blood_requests where requester_id = uid;
     delete from public.request_consents where requester_id = uid;
     -- Removes the sign-in identity; profiles and the rest follow by cascade.

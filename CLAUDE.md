@@ -98,7 +98,9 @@ Routes: `/`, `/login`, `/register`, `/forgot-password`, `/reset-password`,
   every user-data table has a restrictive `<table>_require_mfa` policy using
   `session_meets_mfa()`. A new user-data table needs the same policy.
 - `export_my_data()` / `delete_my_account()` serve the DPDP Act rights; deletion
-  refuses while a request or match is in progress or the user is a coordinator.
+  refuses while a request or match is in progress or the user is a coordinator,
+  and never erases request history a partner has reviewed. Every SECURITY
+  DEFINER RPC callable by users must also check `session_meets_mfa()`.
 - CAPTCHA (Turnstile) is on only when `VITE_TURNSTILE_SITE_KEY` is set; set it
   in Vercel before enabling CAPTCHA in Supabase Auth, or every sign-in fails.
   The CSP allows `challenges.cloudflare.com` for scripts and frames only.
