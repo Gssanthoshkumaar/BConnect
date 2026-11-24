@@ -39,10 +39,18 @@ In **Settings → Environment Variables**, add both for **Production** and
 | --- | --- |
 | `VITE_SUPABASE_URL` | `https://kkcwwbcmgvgmywsrvysj.supabase.co` |
 | `VITE_SUPABASE_ANON_KEY` | the anon / publishable key from Supabase |
+| `VITE_TURNSTILE_SITE_KEY` | optional: Cloudflare Turnstile site key (bot check) |
 
 These are build-time values (Vite inlines them), so **redeploy after changing
 them**. If they are missing, the build fails with a message telling you what to
 add — the site is never published in a silent "preview mode".
+
+> **Bot check (optional).** Create a free Turnstile widget at Cloudflare
+> (domain `b-connects.vercel.app`, mode *Managed*). Put its **site key** in
+> `VITE_TURNSTILE_SITE_KEY` and redeploy **first**; only then add the
+> **secret key** in Supabase → Authentication → Attack Protection → CAPTCHA
+> (provider Turnstile). In the other order every sign-in, sign-up and reset
+> fails until the site key is live.
 
 > Using a different Supabase project? Change both `connect-src` entries in
 > `vercel.json` (`https://<ref>.supabase.co` and `wss://<ref>.supabase.co`) to

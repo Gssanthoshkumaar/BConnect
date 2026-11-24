@@ -26,8 +26,14 @@ async function expectError(name, fn, pattern) {
     else ok(`${name} (${e.message.split('\n')[0]})`)
   }
 }
-const asUser = async (uid, fn) => {
-  await db.exec(`set role authenticated; select set_config('request.jwt.claims', '${JSON.stringify({ sub: uid, role: 'authenticated' })}', false);`)
+const asUser = async (uid, fn, claims = {}) => {
+  await db.exec(`set role authenticated; select set_config('request.jwt.claims', '${JSON.stringify({ sub: uid, role: 'authenticated', aal: 'aal1', ...claims })}', false);`)
+  try { return await fn() } finally { await db.exec(`reset role; select set_config('request.jwt.claims', '', false);`) }
+}
+// Coordinators act only from a session that passed two-step verification.
+const asCoord = (fn) => asUser(COORD, fn, { aal: 'aal2' })
+const asAnon = async (fn) => {
+  await db.exec(`set role anon; select set_config('request.jwt.claims', '${JSON.stringify({ role: 'anon' })}', false);`)
   try { return await fn() } finally { await db.exec(`reset role; select set_config('request.jwt.claims', '', false);`) }
 }
 
@@ -42,9 +48,11 @@ await db.exec(`
   grant usage on schema public to anon, authenticated, service_role;
   create schema auth; grant usage on schema auth to anon, authenticated;
   create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb default '{}'::jsonb);
+  create table auth.mfa_factors (id uuid primary key default gen_random_uuid(), user_id uuid references auth.users(id) on delete cascade, factor_type text default 'totp', status text);
   create function auth.uid() returns uuid language sql stable as $$ select nullif(nullif(current_setting('request.jwt.claims', true), '')::json->>'sub', '')::uuid $$;
   create function auth.role() returns text language sql stable as $$ select nullif(current_setting('request.jwt.claims', true), '')::json->>'role' $$;
-  grant execute on function auth.uid(), auth.role() to anon, authenticated;
+  create function auth.jwt() returns jsonb language sql stable as $$ select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $$;
+  grant execute on function auth.uid(), auth.role(), auth.jwt() to anon, authenticated;
   create publication supabase_realtime;
   insert into auth.users (id, email) values
     ('${U1}', 'one@example.test'), ('${U2}', 'two@example.test'),
@@ -86,6 +94,8 @@ if (ALL_IN_ONE) {
   await expectOk('directory opt-in migration applies', async () => db.exec(await read('supabase/migrations/20261123140000_directory_opt_in.sql')))
   await expectOk('second-pass hardening migration applies', async () => db.exec(await read('supabase/migrations/20261124100000_second_pass_hardening.sql')))
   await expectOk('second-pass hardening migration is re-runnable', async () => db.exec(await read('supabase/migrations/20261124100000_second_pass_hardening.sql')))
+  await expectOk('privacy rights and MFA migration applies', async () => db.exec(await read('supabase/migrations/20261124150000_privacy_rights_and_mfa.sql')))
+  await expectOk('privacy rights and MFA migration is re-runnable', async () => db.exec(await read('supabase/migrations/20261124150000_privacy_rights_and_mfa.sql')))
 }
 const unindexed = await db.query(`select c.conrelid::regclass::text as tbl, a.attname as col from pg_constraint c
   join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
@@ -197,26 +207,32 @@ visible.rows.length === 5 ? ok('requester sees only own requests') : fail('reque
 // Coordinator readiness
 const ready1 = await asUser(U1, () => db.query(`select public.coordinator_match_ready('${req?.id}') as ready`))
 ready1.rows[0].ready === false ? ok('non-coordinator readiness is false') : fail('non-coordinator readiness is false', ready1.rows[0].ready)
-const queue = await asUser(COORD, () => db.query(`select id from public.blood_requests`))
+const noMfaQueue = await asUser(COORD, () => db.query(`select id from public.blood_requests`))
+noMfaQueue.rows.length === 0 ? ok('coordinator without two-step login sees no requests') : fail('coordinator without two-step login sees no requests', noMfaQueue.rows.length)
+const noMfaReady = await asUser(COORD, () => db.query(`select public.coordinator_match_ready('${req?.id}') as ready`))
+noMfaReady.rows[0].ready === false ? ok('coordinator readiness needs two-step login') : fail('coordinator readiness needs two-step login', noMfaReady.rows[0].ready)
+const noMfaUpdate = await asUser(COORD, () => db.query(`update public.blood_requests set status = 'REVIEWED' where id = '${req?.id}' returning id`))
+noMfaUpdate.rows.length === 0 ? ok('coordinator without two-step login cannot change a request') : fail('coordinator without two-step login cannot change a request', noMfaUpdate.rows.length)
+const queue = await asCoord(() => db.query(`select id from public.blood_requests`))
 queue.rows.length === 6 ? ok('coordinator sees partner queue') : fail('coordinator sees partner queue', queue.rows.length)
-await expectOk('coordinator moves DRAFT to REVIEWED', () => asUser(COORD, () => db.query(`update public.blood_requests set status = 'REVIEWED', reviewed_at = now() where id = '${req?.id}'`)))
-const ready2 = await asUser(COORD, () => db.query(`select public.coordinator_match_ready('${req?.id}') as ready`))
+await expectOk('coordinator moves DRAFT to REVIEWED', () => asCoord(() => db.query(`update public.blood_requests set status = 'REVIEWED', reviewed_at = now() where id = '${req?.id}'`)))
+const ready2 = await asCoord(() => db.query(`select public.coordinator_match_ready('${req?.id}') as ready`))
 ready2.rows[0].ready === false ? ok('readiness false without approved match') : fail('readiness false without approved match', ready2.rows[0].ready)
-await expectError('MATCHED blocked without approvals', () => asUser(COORD, () => db.query(`update public.blood_requests set status = 'MATCHED', assigned_donor_id = '${U2}' where id = '${req?.id}'`)), /eligibility review/)
+await expectError('MATCHED blocked without approvals', () => asCoord(() => db.query(`update public.blood_requests set status = 'MATCHED', assigned_donor_id = '${U2}' where id = '${req?.id}'`)), /eligibility review/)
 await db.exec(`
   insert into public.donor_eligibility_reviews (id, organization_id, donor_id, status, reviewed_by) values ('dddddddd-dddd-dddd-dddd-dddddddddddd', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '${U2}', 'APPROVED', '${COORD}');
   insert into public.match_approvals (blood_request_id, donor_id, eligibility_review_id, status, approved_by) values ('${req?.id}', '${U2}', 'dddddddd-dddd-dddd-dddd-dddddddddddd', 'APPROVED', '${COORD}');
 `)
-await expectOk('coordinator records escalation owner without status change', () => asUser(COORD, () => db.query(`update public.blood_requests set escalation_owner = 'Night desk' where id = '${req?.id}'`)))
-await expectOk('coordinator assigns donor before matching', () => asUser(COORD, () => db.query(`update public.blood_requests set assigned_donor_id = '${U2}' where id = '${req?.id}'`)))
+await expectOk('coordinator records escalation owner without status change', () => asCoord(() => db.query(`update public.blood_requests set escalation_owner = 'Night desk' where id = '${req?.id}'`)))
+await expectOk('coordinator assigns donor before matching', () => asCoord(() => db.query(`update public.blood_requests set assigned_donor_id = '${U2}' where id = '${req?.id}'`)))
 const reqUpd = await asUser(U1, () => db.query(`update public.blood_requests set status = 'CANCELLED' where id = '${req?.id}' returning id`)).catch((e) => ({ error: e.message }))
 reqUpd.error || reqUpd.rows?.length === 0 ? ok('requester cannot change request status') : fail('requester cannot change request status', JSON.stringify(reqUpd))
-const ready3 = await asUser(COORD, () => db.query(`select public.coordinator_match_ready('${req?.id}') as ready`))
+const ready3 = await asCoord(() => db.query(`select public.coordinator_match_ready('${req?.id}') as ready`))
 ready3.rows[0].ready === true ? ok('readiness true once protected approvals exist') : fail('readiness true once protected approvals exist', ready3.rows[0].ready)
-await expectOk('MATCHED allowed with approvals', () => asUser(COORD, () => db.query(`update public.blood_requests set status = 'MATCHED', matched_at = '2000-01-01' where id = '${req?.id}'`)))
+await expectOk('MATCHED allowed with approvals', () => asCoord(() => db.query(`update public.blood_requests set status = 'MATCHED', matched_at = '2000-01-01' where id = '${req?.id}'`)))
 const stamped = await db.query(`select matched_at > now() - interval '1 minute' as fresh, reviewed_at is not null as reviewed, cancelled_at from public.blood_requests where id = '${req?.id}'`)
 stamped.rows[0]?.fresh && stamped.rows[0]?.reviewed ? ok('workflow timestamps come from the database clock') : fail('workflow timestamps come from the database clock', JSON.stringify(stamped.rows))
-await expectOk('coordinator edit with forged cancelled_at', () => asUser(COORD, () => db.query(`update public.blood_requests set escalation_owner = 'Day desk', cancelled_at = '2000-01-01' where id = '${req?.id}'`)))
+await expectOk('coordinator edit with forged cancelled_at', () => asCoord(() => db.query(`update public.blood_requests set escalation_owner = 'Day desk', cancelled_at = '2000-01-01' where id = '${req?.id}'`)))
 const forged = await db.query(`select cancelled_at from public.blood_requests where id = '${req?.id}'`)
 forged.rows[0]?.cancelled_at === null ? ok('client cannot forge stage timestamps') : fail('client cannot forge stage timestamps', JSON.stringify(forged.rows))
 await expectError('rate limit also enforced at insert time', () => db.query(`insert into public.blood_requests (requester_id, blood_group, hospital_name, city, status) values ('${U2}', 'O+', 'Bypass Hospital', 'Chennai', 'DRAFT')`), /Too many requests/)
@@ -238,6 +254,55 @@ await app('Hospital One'); await app('Hospital Two'); await app('Hospital Three'
 await expectError('pending application cap enforced', () => app('Hospital Four'), /pending partner applications/)
 await expectError('applicant cannot set review fields', () => asUser(U4, () => db.query(`insert into public.organization_applications (applicant_id, legal_name, public_name, city, registration_reference, attestation, reviewed_by, reviewed_at) values ('${U4}', 'Forged Trust', 'Forged', 'Salem', 'REG-9', 'I attest', '${COORD}', now())`)), /permission denied/)
 await expectOk('applicant can still submit the form fields', () => asUser(U4, () => db.query(`insert into public.organization_applications (applicant_id, legal_name, public_name, city, registration_reference, attestation) values ('${U4}', 'Real Trust', 'Real', 'Salem', 'REG-10', 'I attest')`)))
+
+// Privacy rights: export and erasure
+const exported = await expectOk('user exports own data', () => asUser(U1, () => db.query(`select public.export_my_data() as data`)))
+const doc = exported?.rows?.[0]?.data
+doc?.profile?.email === 'one@example.test' && doc?.blood_requests?.length === 1 && doc?.request_consents?.length === 1
+  ? ok('export holds profile, requests and consents') : fail('export holds profile, requests and consents', JSON.stringify(doc)?.slice(0, 200))
+doc && !('is_admin' in doc.profile) && !('idempotency_key' in doc.blood_requests[0]) ? ok('export leaves out internal fields') : fail('export leaves out internal fields', 'present')
+const shared = JSON.stringify(doc?.contact_releases || [])
+shared.includes('+911') && !shared.includes('+912') ? ok("export never includes the other party's phone") : fail("export never includes the other party's phone", shared)
+await expectError('anonymous cannot export', () => asAnon(() => db.query(`select public.export_my_data()`)), /permission denied/)
+await expectError('anonymous cannot delete an account', () => asAnon(() => db.query(`select public.delete_my_account()`)), /permission denied/)
+await expectError('requester with a request in progress cannot delete', () => asUser(U1, () => db.query(`select public.delete_my_account()`)), /request in progress/)
+await expectError('active coordinator cannot delete', () => asCoord(() => db.query(`select public.delete_my_account()`)), /active partner coordinator/)
+const U7 = '77777777-7777-7777-7777-777777777777'
+await db.exec(`insert into auth.users (id, email) values ('${U7}', 'seven@example.test')`)
+await asUser(U7, () => db.query(`insert into public.profiles (id, email, full_name, blood_group, city) values ('${U7}', 'seven@example.test', 'Seven', 'A+', 'Trichy')`))
+const r7 = await asUser(U7, () => call({ hospital: 'Seven Hospital' }))
+await asCoord(() => db.query(`update public.blood_requests set status = 'CANCELLED' where id = '${r7.rows[0].id}'`))
+await expectOk('user with only closed requests deletes account', () => asUser(U7, () => db.query(`select public.delete_my_account()`)))
+const left = await db.query(`select
+  (select count(*) from auth.users where id = '${U7}')::int as identity,
+  (select count(*) from public.profiles where id = '${U7}')::int as profile,
+  (select count(*) from public.donor_directory where user_id = '${U7}')::int as directory,
+  (select count(*) from public.blood_requests where requester_id = '${U7}')::int as requests,
+  (select count(*) from public.request_consents where requester_id = '${U7}')::int as consents,
+  (select count(*) from public.request_audit_log where blood_request_id = '${r7.rows[0].id}')::int as audit`)
+Object.values(left.rows[0]).every((n) => n === 0) ? ok('deletion erases identity, profile, listing, requests and consents') : fail('deletion erases identity, profile, listing, requests and consents', JSON.stringify(left.rows[0]))
+await expectOk('applicant without requests deletes account', () => asUser(U3, () => db.query(`select public.delete_my_account()`)))
+const apps3 = await db.query(`select count(*)::int as n from public.organization_applications where applicant_id = '${U3}'`)
+apps3.rows[0].n === 0 ? ok('deletion removes partner applications') : fail('deletion removes partner applications', apps3.rows[0].n)
+const others = await db.query(`select count(*)::int as n from auth.users where id in ('${U1}', '${U2}', '${U4}', '${COORD}', '${U6}')`)
+others.rows[0].n === 5 ? ok('deletion touches no other account') : fail('deletion touches no other account', others.rows[0].n)
+
+// Two-step verification is enforced by the database for accounts that have it
+const U8 = '88888888-8888-8888-8888-888888888888'
+await db.exec(`insert into auth.users (id, email) values ('${U8}', 'eight@example.test')`)
+await asUser(U8, () => db.query(`insert into public.profiles (id, email, full_name, blood_group, city) values ('${U8}', 'eight@example.test', 'Eight', 'B-', 'Salem')`))
+await db.exec(`insert into auth.mfa_factors (user_id, status) values ('${U8}', 'verified')`)
+const pwOnly = await asUser(U8, () => db.query(`select id from public.profiles where id = '${U8}'`))
+pwOnly.rows.length === 0 ? ok('password-only session of a two-step account sees no data') : fail('password-only session of a two-step account sees no data', pwOnly.rows.length)
+const pwOnlyUpdate = await asUser(U8, () => db.query(`update public.profiles set city = 'Erode' where id = '${U8}' returning id`))
+pwOnlyUpdate.rows.length === 0 ? ok('password-only session of a two-step account cannot edit') : fail('password-only session of a two-step account cannot edit', pwOnlyUpdate.rows.length)
+await expectError('password-only session cannot export', () => asUser(U8, () => db.query(`select public.export_my_data()`)), /two-step verification code/)
+await expectError('password-only session cannot delete the account', () => asUser(U8, () => db.query(`select public.delete_my_account()`)), /two-step verification code/)
+const directory = await asUser(U8, () => db.query(`select user_id from public.donor_directory`))
+directory.rows.length === 0 ? ok('password-only session cannot browse the directory either') : fail('password-only session cannot browse the directory either', directory.rows.length)
+const withCode = await asUser(U8, () => db.query(`select id from public.profiles where id = '${U8}'`), { aal: 'aal2' })
+withCode.rows.length === 1 ? ok('the same account sees its data after the code') : fail('the same account sees its data after the code', withCode.rows.length)
+await expectOk('account with the code can delete itself', () => asUser(U8, () => db.query(`select public.delete_my_account()`), { aal: 'aal2' }))
 
 console.log(failures ? `\n${failures} FAILED` : '\nALL DATABASE CHECKS PASSED')
 process.exit(failures ? 1 : 0)

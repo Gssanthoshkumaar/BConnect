@@ -15,6 +15,7 @@ import ResetPasswordPage from '../pages/ResetPasswordPage.jsx'
 import SettingsPage from '../pages/SettingsPage.jsx'
 import LegalPage from '../pages/LegalPage.jsx'
 import LocationPermissionModal from '../components/LocationPermissionModal.jsx'
+import TwoStepPrompt from '../components/TwoStepPrompt.jsx'
 import { makeAuth, renderWithAuth } from './renderWithAuth.jsx'
 
 vi.mock('../lib/supabaseClient.js', () => ({ isSupabaseConfigured: false, supabase: {} }))
@@ -44,6 +45,7 @@ const cases = [
   ['register', <RegisterPage key="rg" />, '/register', 'signed-out'],
   ['forgot password', <ForgotPasswordPage key="fp" />, '/forgot-password', 'signed-out'],
   ['reset password', <ResetPasswordPage key="rp" />, '/reset-password', 'signed-out'],
+  ['two-step code', <TwoStepPrompt key="ts" />, '/verify'],
 ]
 
 describe('accessibility (axe-core)', () => {

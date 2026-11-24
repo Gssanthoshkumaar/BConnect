@@ -8,7 +8,8 @@ export default function BrandLogo({ size = 44, showText = true, decorative = fal
       <img
         src="/b-connect-logo-96.webp"
         srcSet="/b-connect-logo-48.webp 48w, /b-connect-logo-96.webp 96w, /b-connect-logo-192.webp 192w"
-        sizes={resolvedSize}
+        // A CSS size (e.g. a variable) is not a valid `sizes` value; 48px picks the right file.
+        sizes={typeof size === 'number' ? resolvedSize : '48px'}
         alt={showText || decorative ? '' : 'B Connect'}
         width={typeof size === 'number' ? size : undefined}
         height={typeof size === 'number' ? size : undefined}

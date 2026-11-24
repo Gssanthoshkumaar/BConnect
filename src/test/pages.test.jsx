@@ -176,4 +176,42 @@ describe('Login', () => {
     expect(screen.getByLabelText('Email address').getAttribute('aria-invalid')).toBe('true')
     expect(document.activeElement).toBe(screen.getByLabelText('Email address'))
   })
+
+  it('renders the responsive pointillist art picture and ambient background', () => {
+    const { container } = renderWithAuth(<LoginPage />, { auth: signedOut(), route: '/sign-in' })
+    const picture = container.querySelector('picture')
+    expect(picture).toBeTruthy()
+    const sources = picture.querySelectorAll('source')
+    expect(sources.length).toBe(3)
+
+    // Desktop AVIF source
+    expect(sources[0].getAttribute('media')).toBe('(min-width: 768px)')
+    expect(sources[0].getAttribute('type')).toBe('image/avif')
+    expect(sources[0].getAttribute('srcset')).toMatch(/login-560w.*1x,\s*.*login-1120w.*2x/)
+
+    // Desktop WebP source
+    expect(sources[1].getAttribute('media')).toBe('(min-width: 768px)')
+    expect(sources[1].getAttribute('type')).toBe('image/webp')
+    expect(sources[1].getAttribute('srcset')).toMatch(/login-560w.*1x,\s*.*login-1120w.*2x/)
+
+    // Mobile zero-download guard source
+    expect(sources[2].getAttribute('media')).toBe('(max-width: 767px)')
+    expect(sources[2].getAttribute('srcset')).toMatch(/^data:image\/gif;base64/)
+
+    // Fallback img
+    const img = picture.querySelector('img')
+    expect(img).toBeTruthy()
+    expect(img.getAttribute('alt')).toBe('')
+    expect(img.getAttribute('aria-hidden')).toBe('true')
+    expect(img.getAttribute('width')).toBe('560')
+    expect(img.getAttribute('height')).toBe('700')
+    expect(img.getAttribute('decoding')).toBe('async')
+    expect(img.getAttribute('fetchpriority')).toBe('high')
+
+    // Background: a soft neutral blend, never a blurred copy of the artwork.
+    const bgContainer = container.querySelector('.fixed.inset-0[aria-hidden="true"]')
+    expect(bgContainer).toBeTruthy()
+    expect(bgContainer.querySelector('img')).toBeNull()
+    expect(bgContainer.className).toContain('radial-gradient')
+  })
 })

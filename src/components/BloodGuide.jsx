@@ -1,5 +1,7 @@
+import { useT } from '../lib/i18n.js'
 import { BLOOD_GROUPS, compatibleDonorGroups } from '../lib/utils'
 
+// English keys; translated at render so a language switch updates them.
 const eligibility = [
   ['Age', '18 to 65 years'],
   ['Weight', 'At least 45 kg'],
@@ -9,18 +11,19 @@ const eligibility = [
 
 // Reference information shown on the Help & safety page.
 export default function BloodGuide() {
+  const t = useT()
   return (
     <div className="grid gap-6 lg:grid-cols-[1.2fr_0.8fr]">
       <section aria-labelledby="compat-heading" className="rounded-2xl border border-slate-200 bg-white p-5 shadow-card sm:p-6">
-        <h2 id="compat-heading" className="text-lg font-bold text-slate-900">Who can give red cells to whom</h2>
-        <p className="mt-1 text-sm text-slate-600">The hospital always cross-matches before a transfusion.</p>
+        <h2 id="compat-heading" className="text-lg font-bold text-slate-900">{t('Who can give red cells to whom')}</h2>
+        <p className="mt-1 text-sm text-slate-600">{t('The hospital always cross-matches before a transfusion.')}</p>
         <div className="mt-4 overflow-x-auto">
           <table className="w-full min-w-[300px] text-left text-sm">
-            <caption className="sr-only">Compatible donor blood groups for each patient blood group</caption>
+            <caption className="sr-only">{t('Compatible donor blood groups for each patient blood group')}</caption>
             <thead>
               <tr className="border-b border-slate-200 text-slate-600">
-                <th scope="col" className="py-2 pr-4 font-semibold">Patient</th>
-                <th scope="col" className="py-2 font-semibold">Can receive from</th>
+                <th scope="col" className="py-2 pr-4 font-semibold">{t('Patient')}</th>
+                <th scope="col" className="py-2 font-semibold">{t('Can receive from')}</th>
               </tr>
             </thead>
             <tbody>
@@ -44,13 +47,13 @@ export default function BloodGuide() {
       </section>
 
       <section aria-labelledby="eligibility-heading" className="rounded-2xl border border-slate-200 bg-white p-5 shadow-card sm:p-6">
-        <h2 id="eligibility-heading" className="text-lg font-bold text-slate-900">Can I donate?</h2>
-        <p className="mt-1 text-sm text-slate-600">General guidance for whole-blood donation in India (NBTC). The blood bank confirms on the day.</p>
+        <h2 id="eligibility-heading" className="text-lg font-bold text-slate-900">{t('Can I donate?')}</h2>
+        <p className="mt-1 text-sm text-slate-600">{t('General guidance for whole-blood donation in India (NBTC). The blood bank confirms on the day.')}</p>
         <dl className="mt-4 divide-y divide-slate-100">
           {eligibility.map(([label, value]) => (
             <div key={label} className="flex items-center justify-between gap-4 py-3 text-sm">
-              <dt className="text-slate-600">{label}</dt>
-              <dd className="text-right font-semibold text-slate-900">{value}</dd>
+              <dt className="text-slate-600">{t(label)}</dt>
+              <dd className="text-right font-semibold text-slate-900">{t(value)}</dd>
             </div>
           ))}
         </dl>

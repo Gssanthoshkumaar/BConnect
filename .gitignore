@@ -36,5 +36,8 @@ supabase/.branches/
 
 # Test and audit output
 coverage/
+dist-e2e/
+playwright-report/
+test-results/
 *.lcov
 lighthouse-*.json

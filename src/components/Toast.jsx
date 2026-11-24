@@ -1,4 +1,7 @@
+import { useT } from '../lib/i18n.js'
+
 export default function Toast({ message, type = 'info', onDismiss }) {
+  const t = useT()
   if (!message) return null
 
   const styles = {
@@ -21,7 +24,7 @@ export default function Toast({ message, type = 'info', onDismiss }) {
           <button
             type="button"
             onClick={onDismiss}
-            aria-label="Dismiss message"
+            aria-label={t('Dismiss message')}
             className="-m-1 rounded-lg p-1 text-base font-semibold leading-none opacity-70 transition hover:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
           >
             ×

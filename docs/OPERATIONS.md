@@ -18,6 +18,19 @@
 
 The migration is intentionally not applied automatically by this repository because it changes the hosted database's authorization boundary.
 
+### Migration 7: privacy rights and coordinator two-step login
+
+`20261124150000_privacy_rights_and_mfa.sql` adds `export_my_data()`, `delete_my_account()`, `is_active_coordinator()` and `session_meets_mfa()`. It makes every coordinator policy and check require a two-step session (`aal2`), and adds a restrictive policy on every user-data table so that an account with an authenticator app can do nothing with its password alone (accounts without two-step are unaffected). Before applying it with the owner's approval:
+
+1. Make sure each coordinator has set up two-step verification in Settings (or will right after), because their queue is hidden until they do.
+2. Deploy the matching frontend at the same time (it shows the two-step setup screen to coordinators).
+3. Apply, then run `scripts/live-smoke-test.sql`; checks 25–28 cover the new rules (it ends in ROLLBACK).
+
+## Privacy requests and two-step resets
+
+- **Data export and deletion** are self-service in Settings → Your data. Deletion is refused while the person has a request in progress, is the matched donor of one, or is an active coordinator: close the request or revoke the membership first, then ask them to retry.
+- **Lost authenticator app.** After confirming the person's identity out of band, the project owner removes their factor in the SQL editor: `delete from auth.mfa_factors where user_id = '<user id>';` They can then log in with their password and set up a new app. Coordinators must set it up again before their queue reappears.
+
 ## One-file alternative
 
 For a new Supabase project, or to repair one by hand, paste `supabase/supabase_all_in_one.sql` into the SQL Editor and run it.

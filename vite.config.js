@@ -39,6 +39,9 @@ export default defineConfig(({ command, mode }) => {
 
   return {
     plugins: [react(), supabasePreconnect(env.VITE_SUPABASE_URL)],
+    // Vitest runs src/ only; e2e/ holds Playwright tests (npm run test:e2e).
+    // Long form flows (4-step sign-up) can pass 5 s on a busy machine.
+    test: { exclude: ['e2e/**', 'node_modules/**', 'dist/**', 'dist-e2e/**'], testTimeout: 15000 },
     build: {
       target: 'es2020',
       // Source maps would publish the original source; not needed in production.

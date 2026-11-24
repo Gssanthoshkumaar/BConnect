@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Quote } from 'lucide-react'
 import { QUOTES } from '../data/quotes.js'
+import { useT } from '../lib/i18n.js'
 
 
 const ROTATE_MS = 6000
@@ -10,6 +11,7 @@ function prefersReducedMotion() {
 }
 
 export default function QuoteCarousel() {
+  const t = useT()
   const [index, setIndex] = useState(0)
   const [paused, setPaused] = useState(false)
 
@@ -23,8 +25,8 @@ export default function QuoteCarousel() {
 
   return (
     <section
-      aria-roledescription="carousel"
-      aria-label="Words on giving blood"
+      aria-roledescription={t('carousel')}
+      aria-label={t('Words on giving blood')}
       className="mx-auto max-w-3xl rounded-2xl bg-strip px-6 py-6 text-center text-white sm:px-10"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
@@ -38,13 +40,13 @@ export default function QuoteCarousel() {
           <p className="mt-1 text-sm text-slate-200">{quote.en}</p>
         </blockquote>
       </figure>
-      <div className="mt-3 flex justify-center gap-1" role="group" aria-label="Choose a quote">
+      <div className="mt-3 flex justify-center gap-1" role="group" aria-label={t('Choose a quote')}>
         {QUOTES.map((item, i) => (
           <button
             key={item.en}
             type="button"
             onClick={() => setIndex(i)}
-            aria-label={`Quote ${i + 1} of ${QUOTES.length}`}
+            aria-label={t('Quote {number} of {total}', { number: i + 1, total: QUOTES.length })}
             aria-current={i === index ? 'true' : undefined}
             className="flex h-6 w-6 items-center justify-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
           >

@@ -32,9 +32,11 @@ async function freshDatabase() {
     grant usage on schema public to anon, authenticated, service_role;
     create schema auth; grant usage on schema auth to anon, authenticated;
     create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb default '{}'::jsonb);
+    create table auth.mfa_factors (id uuid primary key default gen_random_uuid(), user_id uuid references auth.users(id) on delete cascade, factor_type text default 'totp', status text);
     create function auth.uid() returns uuid language sql stable as $$ select nullif(nullif(current_setting('request.jwt.claims', true), '')::json->>'sub', '')::uuid $$;
     create function auth.role() returns text language sql stable as $$ select nullif(current_setting('request.jwt.claims', true), '')::json->>'role' $$;
-    grant execute on function auth.uid(), auth.role() to anon, authenticated;
+    create function auth.jwt() returns jsonb language sql stable as $$ select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $$;
+    grant execute on function auth.uid(), auth.role(), auth.jwt() to anon, authenticated;
     create publication supabase_realtime;
   `)
   return db
@@ -111,7 +113,7 @@ const snapB = await snapshot(b)
 compare('single file builds the same database as the migrations', snapA, snapB)
 
 // The file's own summary
-const expected = { tables: 14, rls_enabled: 14, policies: 21, functions: 12, triggers: 8, realtime_notifications: true, anon_table_grants: 0, unexpected_policies: 'none' }
+const expected = { tables: 14, rls_enabled: 14, policies: 32, functions: 16, triggers: 8, realtime_notifications: true, anon_table_grants: 0, unexpected_policies: 'none' }
 const got = Object.fromEntries(Object.entries(summary || {}).map(([k, v]) => [k, typeof v === 'bigint' ? Number(v) : v]))
 const mismatched = Object.entries(expected).filter(([k, v]) => got[k] !== v)
 mismatched.length ? fail('summary query reports the expected counts', JSON.stringify(got)) : ok(`summary query: ${JSON.stringify(got)}`)

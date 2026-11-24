@@ -1,0 +1,215 @@
+// Tamil for the auth screens (log in, sign up, forgot/reset password,
+// two-step code, Google button, security check). Keys are the exact English text.
+export default {
+  // Shared by the sign-in card screens
+  'Email address': 'மின்னஞ்சல் முகவரி',
+  'Password': 'கடவுச்சொல்',
+  'Log in': 'உள்நுழை',
+  'Sign up': 'பதிவு செய்',
+  'or': 'அல்லது',
+  'Terms of Use': 'பயன்பாட்டு விதிமுறைகள்',
+  'Privacy Policy': 'தனியுரிமைக் கொள்கை',
+  'Back to login': 'உள்நுழைவுக்குத் திரும்பு',
+  'Saving…': 'சேமிக்கப்படுகிறது…',
+  'Select…': 'தேர்ந்தெடுங்கள்…',
+  'Other': 'மற்றவை',
+  'Preview mode: Supabase is not configured, so nothing is saved.': 'முன்னோட்டப் பயன்முறை: Supabase அமைக்கப்படவில்லை, எனவே எதுவும் சேமிக்கப்படாது.',
+  'Enter a valid email address.': 'சரியான மின்னஞ்சல் முகவரியை உள்ளிடுங்கள்.',
+  'Passwords do not match.': 'கடவுச்சொற்கள் பொருந்தவில்லை.',
+  'Too many attempts. Wait a minute and try again.': 'பல முறை முயன்றுவிட்டீர்கள். ஒரு நிமிடம் காத்திருந்து மீண்டும் முயலுங்கள்.',
+
+  // Log in (src/pages/LoginPage.jsx)
+  'Login to': 'உள்நுழைய',
+  'Where Every Drop': 'ஒவ்வொரு துளியும்',
+  'Finds Its Way': 'உரிய இடம் சேரும்',
+  'Hide password': 'கடவுச்சொல்லை மறை',
+  'Show password': 'கடவுச்சொல்லைக் காட்டு',
+  'Forgot password?': 'கடவுச்சொல் மறந்துவிட்டதா?',
+  'Logging in…': 'உள்நுழைகிறது…',
+  "Don't have an account?": 'கணக்கு இல்லையா?',
+  'By continuing you agree to the {terms} and {privacy}.': 'தொடர்வதன் மூலம் {terms} மற்றும் {privacy} ஆகியவற்றை ஏற்கிறீர்கள்.',
+  'Enter your email address.': 'உங்கள் மின்னஞ்சல் முகவரியை உள்ளிடுங்கள்.',
+  'Enter your password.': 'உங்கள் கடவுச்சொல்லை உள்ளிடுங்கள்.',
+  'Login failed. Please try again.': 'உள்நுழைய முடியவில்லை. மீண்டும் முயலுங்கள்.',
+  'Your email is not confirmed yet. Open the confirmation link we sent you, then log in.': 'உங்கள் மின்னஞ்சல் இன்னும் உறுதிசெய்யப்படவில்லை. நாங்கள் அனுப்பிய உறுதிப்படுத்தல் இணைப்பைத் திறந்து, பிறகு உள்நுழையுங்கள்.',
+  'Incorrect email or password.': 'மின்னஞ்சல் அல்லது கடவுச்சொல் தவறு.',
+  // Notice handed to the login page after an account is deleted (YourDataSettings).
+  'Your account and its data were deleted.': 'உங்கள் கணக்கும் அதன் தரவும் நீக்கப்பட்டன.',
+
+  // Google button (src/components/GoogleButton.jsx)
+  'Continue with Google': 'Google மூலம் தொடருங்கள்',
+  'Sign up with Google': 'Google மூலம் பதிவு செய்',
+  'Opening Google…': 'Google திறக்கப்படுகிறது…',
+  'Google sign-in is not available in preview mode.': 'முன்னோட்டப் பயன்முறையில் Google உள்நுழைவு கிடைக்காது.',
+  'Google sign-in is not switched on for B Connect yet. Please use your email for now.': 'B Connect-க்கு Google உள்நுழைவு இன்னும் இயக்கப்படவில்லை. இப்போதைக்கு உங்கள் மின்னஞ்சலைப் பயன்படுத்துங்கள்.',
+  'Google sign-in is not available right now. Please use your email.': 'Google உள்நுழைவு இப்போது கிடைக்கவில்லை. உங்கள் மின்னஞ்சலைப் பயன்படுத்துங்கள்.',
+
+  // Security check (src/components/CaptchaField.jsx, src/lib/captcha.js)
+  'The security check could not load. Check your connection or turn off content blockers for this site, then reload.': 'பாதுகாப்புச் சோதனை ஏற்றப்படவில்லை. உங்கள் இணைப்பைச் சரிபாருங்கள் அல்லது இந்தத் தளத்துக்கான உள்ளடக்கத் தடுப்பான்களை அணைத்துவிட்டு, பக்கத்தை மீண்டும் ஏற்றுங்கள்.',
+  'Complete the security check, then try again.': 'பாதுகாப்புச் சோதனையை முடித்துவிட்டு மீண்டும் முயலுங்கள்.',
+
+  // Two-step code at log-in (src/components/TwoStepPrompt.jsx, src/lib/mfa.js)
+  'Two-step verification': 'இரு-படி சரிபார்ப்பு',
+  'Enter Your Code': 'உங்கள் குறியீட்டை உள்ளிடுங்கள்',
+  'Open your authenticator app and enter the 6-digit code for B Connect.': 'உங்கள் அங்கீகரிப்புச் செயலியைத் திறந்து, B Connect-க்கான 6 இலக்கக் குறியீட்டை உள்ளிடுங்கள்.',
+  '6-digit code': '6 இலக்கக் குறியீடு',
+  'Checking…': 'சரிபார்க்கப்படுகிறது…',
+  'Verify and continue': 'சரிபார்த்துத் தொடர்',
+  'Not you, or lost your phone?': 'இது நீங்கள் இல்லையா, அல்லது தொலைபேசி தொலைந்துவிட்டதா?',
+  'Lost access to your authenticator app? Ask your partner administrator to reset your two-step verification.': 'அங்கீகரிப்புச் செயலியை அணுக முடியவில்லையா? உங்கள் இரு-படி சரிபார்ப்பை மீட்டமைக்க உங்கள் கூட்டாளர் நிர்வாகியிடம் கேளுங்கள்.',
+  'Your sign-in check could not be loaded. Check your connection and reload the page.': 'உங்கள் உள்நுழைவுச் சரிபார்ப்பை ஏற்ற முடியவில்லை. இணைப்பைச் சரிபார்த்து, பக்கத்தை மீண்டும் ஏற்றுங்கள்.',
+  'Enter the 6-digit code from your authenticator app.': 'உங்கள் அங்கீகரிப்புச் செயலியில் உள்ள 6 இலக்கக் குறியீட்டை உள்ளிடுங்கள்.',
+  'That code did not work. Enter the newest 6-digit code from your app; if it keeps failing, check that the time on your phone is set automatically.': 'அந்தக் குறியீடு வேலை செய்யவில்லை. உங்கள் செயலியில் உள்ள புதிய 6 இலக்கக் குறியீட்டை உள்ளிடுங்கள்; தொடர்ந்து தோல்வியடைந்தால், உங்கள் தொலைபேசியில் நேரம் தானாக அமைக்கப்பட்டுள்ளதா எனச் சரிபாருங்கள்.',
+  'The code could not be checked. Try again.': 'குறியீட்டைச் சரிபார்க்க முடியவில்லை. மீண்டும் முயலுங்கள்.',
+
+  // Forgot password (src/pages/ForgotPasswordPage.jsx)
+  'Forgot your password?': 'கடவுச்சொல்லை மறந்துவிட்டீர்களா?',
+  "Let's Get You": 'மீண்டும்',
+  'Back In': 'உள்ளே வாருங்கள்',
+  "Enter the email you registered with. We'll send a link to choose a new password.": 'நீங்கள் பதிவு செய்த மின்னஞ்சலை உள்ளிடுங்கள். புதிய கடவுச்சொல்லைத் தேர்ந்தெடுக்க ஒரு இணைப்பை அனுப்புவோம்.',
+  'Sending link…': 'இணைப்பு அனுப்பப்படுகிறது…',
+  'Send reset link': 'மீட்டமைப்பு இணைப்பை அனுப்பு',
+  'Remembered it?': 'நினைவுக்கு வந்ததா?',
+  'New here?': 'புதியவரா?',
+  'Reset links expire after a short time and work once. Read our {privacy} and {terms}.': 'மீட்டமைப்பு இணைப்புகள் சிறிது நேரத்தில் காலாவதியாகும், ஒரு முறை மட்டுமே வேலை செய்யும். எங்கள் {privacy} மற்றும் {terms} ஆகியவற்றைப் படியுங்கள்.',
+  'Too many reset requests. Wait a few minutes and try again.': 'மீட்டமைப்புக் கோரிக்கைகள் அதிகமாகிவிட்டன. சில நிமிடங்கள் காத்திருந்து மீண்டும் முயலுங்கள்.',
+  'If an account exists for this email, a reset link is on its way. Check your inbox and spam folder.': 'இந்த மின்னஞ்சலுக்கு ஒரு கணக்கு இருந்தால், மீட்டமைப்பு இணைப்பு வந்துகொண்டிருக்கிறது. உங்கள் இன்பாக்ஸ் மற்றும் ஸ்பேம் கோப்புறையைப் பாருங்கள்.',
+  'Preview mode: no email was sent.': 'முன்னோட்டப் பயன்முறை: மின்னஞ்சல் எதுவும் அனுப்பப்படவில்லை.',
+  'The reset email could not be requested. Check your connection and try again.': 'மீட்டமைப்பு மின்னஞ்சலைக் கோர முடியவில்லை. இணைப்பைச் சரிபார்த்து மீண்டும் முயலுங்கள்.',
+
+  // Reset password (src/pages/ResetPasswordPage.jsx)
+  'Almost there': 'கிட்டத்தட்ட முடிந்தது',
+  // Headline "Choose a New / Password": "Password" is shared with the field
+  // label, so this first line carries the rest ("Your new / password").
+  'Choose a New': 'உங்கள் புதிய',
+  'Checking your reset link…': 'உங்கள் மீட்டமைப்பு இணைப்பு சரிபார்க்கப்படுகிறது…',
+  'New password': 'புதிய கடவுச்சொல்',
+  'Hide passwords': 'கடவுச்சொற்களை மறை',
+  'Show passwords': 'கடவுச்சொற்களைக் காட்டு',
+  'Confirm new password': 'புதிய கடவுச்சொல்லை உறுதிசெய்',
+  "At least {min} characters. Use a password you don't use anywhere else.": 'குறைந்தது {min} எழுத்துகள். வேறு எங்கும் பயன்படுத்தாத கடவுச்சொல்லைப் பயன்படுத்துங்கள்.',
+  'Save new password': 'புதிய கடவுச்சொல்லைச் சேமி',
+  'Request a new link': 'புதிய இணைப்பைக் கோரு',
+  "Didn't ask to reset your password? You can ignore the email; your password stays the same. See our {privacy}.": 'கடவுச்சொல்லை மீட்டமைக்க நீங்கள் கேட்கவில்லையா? அந்த மின்னஞ்சலைப் புறக்கணிக்கலாம்; உங்கள் கடவுச்சொல் மாறாது. எங்கள் {privacy} ஐப் பாருங்கள்.',
+  'This reset link is missing or has expired. Request a new link to continue.': 'இந்த மீட்டமைப்பு இணைப்பு இல்லை அல்லது காலாவதியாகிவிட்டது. தொடர, புதிய இணைப்பைக் கோருங்கள்.',
+  'Use at least {min} characters.': 'குறைந்தது {min} எழுத்துகளைப் பயன்படுத்துங்கள்.',
+  'Preview mode: no password was changed.': 'முன்னோட்டப் பயன்முறை: கடவுச்சொல் எதுவும் மாற்றப்படவில்லை.',
+  'Password updated. Taking you to your dashboard…': 'கடவுச்சொல் புதுப்பிக்கப்பட்டது. உங்கள் முகப்புப் பலகைக்கு அழைத்துச் செல்கிறோம்…',
+  'The password could not be updated. Request a new reset link and try again.': 'கடவுச்சொல்லைப் புதுப்பிக்க முடியவில்லை. புதிய மீட்டமைப்பு இணைப்பைக் கோரி மீண்டும் முயலுங்கள்.',
+
+  // Sign up (src/pages/RegisterPage.jsx)
+  'Step {step} of {total}': 'படி {step} / {total}',
+  'Sign up to': 'பதிவு செய்து',
+  'Become a Lifesaver': 'உயிர் காப்பவராகுங்கள்',
+  'Donor details': 'கொடையாளர் விவரங்கள்',
+  'Location': 'இருப்பிடம்',
+  'Review and consent': 'சரிபார்த்து ஒப்புதல் தாருங்கள்',
+  'Your name and how to sign in': 'உங்கள் பெயரும் உள்நுழையும் விவரங்களும்',
+  'Your blood group helps coordinators find compatible donors': 'உங்கள் இரத்த வகை, பொருந்தும் கொடையாளர்களைக் கண்டறிய ஒருங்கிணைப்பாளர்களுக்கு உதவுகிறது',
+  'Your city lets partners find donors near a hospital': 'உங்கள் நகரம், மருத்துவமனைக்கு அருகிலுள்ள கொடையாளர்களைக் கண்டறியக் கூட்டாளர்களுக்கு உதவுகிறது',
+  'Check your details before creating the account': 'கணக்கை உருவாக்கும் முன் உங்கள் விவரங்களைச் சரிபாருங்கள்',
+  'Full name': 'முழுப் பெயர்',
+  'Phone number': 'தொலைபேசி எண்',
+  // "Confirm password" label; "password" is hidden on phones.
+  'Confirm': 'உறுதிசெய்',
+  'password': 'கடவுச்சொல்',
+  'Phone with country code, e.g. +91 98765 43210. Kept private until a match is approved.': 'நாட்டுக் குறியீட்டுடன் தொலைபேசி எண், எ.கா. +91 98765 43210. பொருத்தம் அங்கீகரிக்கப்படும் வரை இது தனிப்பட்டதாகவே இருக்கும்.',
+  'Date of birth': 'பிறந்த தேதி',
+  'Blood group': 'இரத்த வகை',
+  'Select your blood group': 'உங்கள் இரத்த வகையைத் தேர்ந்தெடுங்கள்',
+  'Donors must be 18 or older. Your date of birth is never shown to other users.': 'கொடையாளர்கள் 18 வயது அல்லது அதற்கு மேற்பட்டவராக இருக்க வேண்டும். உங்கள் பிறந்த தேதி மற்ற பயனர்களுக்கு ஒருபோதும் காட்டப்படாது.',
+  'Not sure of your blood group? Check with a blood bank before registering — an incorrect group is unsafe for patients.': 'உங்கள் இரத்த வகை உறுதியாகத் தெரியவில்லையா? பதிவு செய்வதற்கு முன் ஒரு இரத்த வங்கியில் சரிபாருங்கள் — தவறான வகை நோயாளிகளுக்குப் பாதுகாப்பற்றது.',
+  'Finding your city…': 'உங்கள் நகரம் கண்டறியப்படுகிறது…',
+  'Use my current city': 'என் தற்போதைய நகரத்தைப் பயன்படுத்து',
+  'Country': 'நாடு',
+  'Select country': 'நாட்டைத் தேர்ந்தெடுங்கள்',
+  'State': 'மாநிலம்',
+  'Select state': 'மாநிலத்தைத் தேர்ந்தெடுங்கள்',
+  'State name': 'மாநிலத்தின் பெயர்',
+  'City': 'நகரம்',
+  'Select a state first': 'முதலில் மாநிலத்தைத் தேர்ந்தெடுங்கள்',
+  'City name': 'நகரத்தின் பெயர்',
+  'Name': 'பெயர்',
+  'Phone': 'தொலைபேசி',
+  'Email': 'மின்னஞ்சல்',
+  'List me as an available donor.': 'என்னைக் கிடைக்கும் கொடையாளராகப் பட்டியலிடுங்கள்.',
+  'Signed-in members see only a pseudonymous entry with your blood group and city. You can change this any time.': 'உள்நுழைந்த உறுப்பினர்கள், உங்கள் பெயர் இல்லாமல் இரத்த வகையும் நகரமும் மட்டும் கொண்ட பதிவையே பார்ப்பார்கள். இதை எப்போது வேண்டுமானாலும் மாற்றலாம்.',
+  'I have read the {terms} and the {privacy}, and I understand eligibility to donate is confirmed by medical staff.': 'நான் {terms} மற்றும் {privacy} ஆகியவற்றைப் படித்துவிட்டேன்; தானம் செய்வதற்கான தகுதியை மருத்துவப் பணியாளர்களே உறுதிசெய்வார்கள் என்பதைப் புரிந்துகொள்கிறேன்.',
+  'pilot terms': 'முன்னோட்ட விதிமுறைகள்',
+  'privacy notice': 'தனியுரிமை அறிவிப்பு',
+  'Next': 'அடுத்து',
+  'Creating account…': 'கணக்கு உருவாக்கப்படுகிறது…',
+  'Already have an account?': 'ஏற்கனவே கணக்கு உள்ளதா?',
+  'By signing up you agree to the {terms} and {privacy}.': 'பதிவு செய்வதன் மூலம் {terms} மற்றும் {privacy} ஆகியவற்றை ஏற்கிறீர்கள்.',
+  'Location set to {city}. Check the details below.': 'இருப்பிடம் {city} என அமைக்கப்பட்டது. கீழே உள்ள விவரங்களைச் சரிபாருங்கள்.',
+  'Account created. Check your email and open the confirmation link, then log in.': 'கணக்கு உருவாக்கப்பட்டது. உங்கள் மின்னஞ்சலில் உள்ள உறுதிப்படுத்தல் இணைப்பைத் திறந்து, பிறகு உள்நுழையுங்கள்.',
+  'An account with this email already exists. Log in or reset your password.': 'இந்த மின்னஞ்சலுடன் ஏற்கனவே ஒரு கணக்கு உள்ளது. உள்நுழையுங்கள் அல்லது கடவுச்சொல்லை மீட்டமையுங்கள்.',
+  'Registration failed. Please try again.': 'பதிவு செய்ய முடியவில்லை. மீண்டும் முயலுங்கள்.',
+
+  // locateCity() in src/lib/utils.js
+  'Location could not be detected on this device. Please choose your city manually.': 'இந்தச் சாதனத்தில் இருப்பிடத்தைக் கண்டறிய முடியவில்லை. உங்கள் நகரத்தை நீங்களே தேர்ந்தெடுங்கள்.',
+  'Your city could not be determined. Please choose it manually.': 'உங்கள் நகரத்தைக் கண்டறிய முடியவில்லை. அதை நீங்களே தேர்ந்தெடுங்கள்.',
+  'Location permission was denied. You can enable it in your browser settings.': 'இருப்பிட அனுமதி மறுக்கப்பட்டது. உங்கள் உலாவி அமைப்புகளில் அதை இயக்கலாம்.',
+  'Could not determine your location. Please try again.': 'உங்கள் இருப்பிடத்தைக் கண்டறிய முடியவில்லை. மீண்டும் முயலுங்கள்.',
+
+  // validateRegistrationStep() in src/lib/validation.js
+  'Enter your full name.': 'உங்கள் முழுப் பெயரை உள்ளிடுங்கள்.',
+  'Keep your name under 120 characters.': 'உங்கள் பெயர் 120 எழுத்துகளுக்குள் இருக்கட்டும்.',
+  'Enter a valid phone number with country code, for example +919876543210.': 'நாட்டுக் குறியீட்டுடன் சரியான தொலைபேசி எண்ணை உள்ளிடுங்கள், எ.கா. +919876543210.',
+  // Built from MIN_PASSWORD_LENGTH (8); update this key if that changes.
+  'Use a password of at least 8 characters.': 'குறைந்தது 8 எழுத்துகள் கொண்ட கடவுச்சொல்லைப் பயன்படுத்துங்கள்.',
+  'Enter your date of birth.': 'உங்கள் பிறந்த தேதியை உள்ளிடுங்கள்.',
+  'Enter a valid date of birth.': 'சரியான பிறந்த தேதியை உள்ளிடுங்கள்.',
+  'Donors must be at least 18 years old.': 'கொடையாளர்கள் குறைந்தது 18 வயது நிரம்பியவராக இருக்க வேண்டும்.',
+  'Select your blood group.': 'உங்கள் இரத்த வகையைத் தேர்ந்தெடுங்கள்.',
+  'Complete your country, state, and city.': 'உங்கள் நாடு, மாநிலம், நகரம் ஆகியவற்றை நிரப்புங்கள்.',
+  'Confirm the pilot terms and privacy notice to continue.': 'தொடர, முன்னோட்ட விதிமுறைகளையும் தனியுரிமை அறிவிப்பையும் ஏற்பதை உறுதிசெய்யுங்கள்.',
+}
+
+// English texts this area passes to t() through a variable, not a literal.
+export const INDIRECT = [
+  // Select options (only "Other" has Tamil; place names stay as they are)
+  'Other',
+  // LoginPage messages kept in state or handed over in navigation state
+  'Preview mode: Supabase is not configured, so nothing is saved.', 'Enter your email address.', 'Enter your password.',
+  'Login failed. Please try again.', 'Your email is not confirmed yet. Open the confirmation link we sent you, then log in.',
+  'Incorrect email or password.', 'Too many attempts. Wait a minute and try again.', 'Your account and its data were deleted.',
+  // GoogleButton notes
+  'Google sign-in is not available in preview mode.',
+  'Google sign-in is not switched on for B Connect yet. Please use your email for now.',
+  'Google sign-in is not available right now. Please use your email.',
+  // CAPTCHA_MISSING in src/lib/captcha.js
+  'Complete the security check, then try again.',
+  // TwoStepPrompt messages and codeErrorMessage() in src/lib/mfa.js
+  'Your sign-in check could not be loaded. Check your connection and reload the page.',
+  'Enter the 6-digit code from your authenticator app.',
+  'That code did not work. Enter the newest 6-digit code from your app; if it keeps failing, check that the time on your phone is set automatically.',
+  'The code could not be checked. Try again.',
+  // ForgotPasswordPage notices
+  'Enter a valid email address.', 'Too many reset requests. Wait a few minutes and try again.',
+  'If an account exists for this email, a reset link is on its way. Check your inbox and spam folder.',
+  'Preview mode: no email was sent.', 'The reset email could not be requested. Check your connection and try again.',
+  // ResetPasswordPage notices
+  'This reset link is missing or has expired. Request a new link to continue.', 'Use at least {min} characters.',
+  'Passwords do not match.', 'Preview mode: no password was changed.', 'Password updated. Taking you to your dashboard…',
+  'The password could not be updated. Request a new reset link and try again.',
+  // RegisterPage step titles and subtitles ("Create account" is in common.js)
+  'Donor details', 'Location', 'Review and consent',
+  'Your name and how to sign in', 'Your blood group helps coordinators find compatible donors',
+  'Your city lets partners find donors near a hospital', 'Check your details before creating the account',
+  // RegisterPage notices
+  'Location set to {city}. Check the details below.',
+  'Account created. Check your email and open the confirmation link, then log in.',
+  'An account with this email already exists. Log in or reset your password.', 'Registration failed. Please try again.',
+  // locateCity() in src/lib/utils.js
+  'Location could not be detected on this device. Please choose your city manually.',
+  'Your city could not be determined. Please choose it manually.',
+  'Location permission was denied. You can enable it in your browser settings.',
+  'Could not determine your location. Please try again.',
+  // validateRegistrationStep() in src/lib/validation.js
+  'Enter your full name.', 'Keep your name under 120 characters.',
+  'Enter a valid phone number with country code, for example +919876543210.',
+  'Use a password of at least 8 characters.', 'Enter your date of birth.', 'Enter a valid date of birth.',
+  'Donors must be at least 18 years old.', 'Select your blood group.', 'Complete your country, state, and city.',
+  'Confirm the pilot terms and privacy notice to continue.',
+]

@@ -6,25 +6,30 @@
 
 ## Features
 
-- **Find blood** — choose the patient's blood group and see every compatible donor (red-cell compatibility, exact group first, your city first), filter by city or partner-reviewed donors. Donors appear only if they opted in, under a pseudonym.
+- **Find blood** — choose the patient's blood group and see every compatible donor (red-cell compatibility, exact group first, your city first); filter by city or partner-reviewed donors. Donors appear only if they opted in, under a pseudonym.
 - **Request blood** — a 4-section form with an India-time (IST) deadline picker; requests go to a verified partner through one atomic, rate-limited database function.
-- **Dashboard** — your requests with a live status timeline, quick actions, and donor availability.
+- **Dashboard** — your requests with a live status timeline, quick actions and donor availability.
 - **Real-time alerts** — in-app notifications (Supabase Realtime) with an unread badge.
-- **Coordinator workspace** — partner coordinators review and advance requests; matching needs a recorded eligibility review and approved match.
-- **Accounts** — email sign-up in 4 steps, log in, password reset; Google sign-in appears automatically once it is enabled in Supabase.
-- **Profile and settings** — opt in/out of the donor directory, location, alerts, help and safety (English / தமிழ்).
-- **Accessible and fast** — WCAG-minded (axe-tested, keyboard and screen-reader friendly), mobile-first, Lighthouse 96–100.
+- **Coordinator workspace** — partner coordinators review and advance requests; matching needs a recorded eligibility review and an approved match, and coordinators must use two-step verification.
+- **Accounts** — email sign-up in 4 steps, log in, password reset; Google sign-in appears automatically once it is enabled in Supabase; optional Cloudflare Turnstile bot check.
+- **Two-step verification** — authenticator-app codes at log-in, set up in Settings. Enforced by the database: an account with two-step turned on gets nothing from its password alone.
+- **English and தமிழ்** — the interface switches to Tamil from the header or Settings and remembers the choice on the device. Sign-in pages, the header city picker and the footer stay in English by design.
+- **Your data (DPDP Act 2023)** — download everything held about you as JSON, or permanently delete your account, from Settings → Your data.
+- **Profile and settings** — directory opt-in, city, browser alerts, language, two-step verification, your data, help and safety.
+- **Mobile-first** — compact header, icon-only bottom bar, one-line emergency strip; laptops get the full header and navigation.
+- **Accessible and fast** — axe-tested, keyboard and screen-reader friendly, crash screen instead of a blank page, lazy-loaded pages; Tamil is downloaded only when chosen.
 
 ## Technology
 
 | Area | Stack |
 | --- | --- |
 | Front end | React 19, React Router 7 (lazy routes), Vite 6, Tailwind CSS 3, lucide-react icons |
-| Fonts | Self-hosted Inter (UI) and Source Serif 4 (sign-in headlines) via Fontsource |
-| Back end | Supabase: Postgres 17 with row-level security, Auth, PostgREST, Realtime |
-| Tests | Vitest + Testing Library + jsdom, axe-core, PGlite (in-memory Postgres) |
+| Fonts | Self-hosted Inter (UI) and Source Serif 4 (sign-in headlines); system Tamil fonts |
+| Languages | Built-in translation layer (no dependency): English keys, Tamil dictionary in `src/data/i18n/ta/` |
+| Back end | Supabase: Postgres 17 with row-level security, Auth (password, TOTP two-step, optional CAPTCHA), PostgREST, Realtime |
+| Tests | Vitest + Testing Library + jsdom, axe-core, PGlite (in-memory Postgres), Playwright (browser) |
 | Hosting | Vercel (`vercel.json`: build settings, SPA routing, caching, CSP and security headers) |
-| CI | GitHub Actions (`.github/workflows/ci.yml`) |
+| CI | GitHub Actions (`.github/workflows/ci.yml`): quality job and browser-test job |
 
 ## Getting started
 
@@ -32,7 +37,7 @@ Requires **Node.js 22 or later**.
 
 ```bash
 npm install
-cp .env.example .env      # then fill in the two values below
+cp .env.example .env      # then fill in the values below
 npm run dev               # http://localhost:5173
 ```
 
@@ -42,8 +47,9 @@ npm run dev               # http://localhost:5173
 | --- | --- | --- |
 | `VITE_SUPABASE_URL` | Supabase → Project Settings → API | e.g. `https://<project-ref>.supabase.co` |
 | `VITE_SUPABASE_ANON_KEY` | Supabase → Project Settings → API (anon / publishable key) | Public by design; protected by RLS |
+| `VITE_TURNSTILE_SITE_KEY` | Cloudflare → Turnstile (optional) | Turns on the bot check; set it **before** enabling CAPTCHA in Supabase (see docs/DEPLOY-VERCEL.md) |
 
-Never put a **service-role** key in the front end or in `.env` files that ship to the browser. `.env` is git-ignored; only `.env.example` (placeholders) is committed. Without these variables the app runs in a local **preview mode** that saves nothing.
+Never put a **service-role** key in the front end or in `.env` files that ship to the browser. `.env` is git-ignored; only `.env.example` (placeholders) is committed. Without the Supabase variables the app runs in a local **preview mode** that saves nothing.
 
 ## Commands
 
@@ -52,12 +58,14 @@ Never put a **service-role** key in the front end or in `.env` files that ship t
 | `npm run dev` | Development server with hot reload |
 | `npm run build` / `npm run preview` | Production build to `dist/` / serve it on port 4173 |
 | `npm run lint` | ESLint (React hooks and refresh rules) |
-| `npm run test:run` | Vitest unit, component and axe accessibility tests |
+| `npm run check:i18n` | Every translated string has Tamil, and no Tamil entry is unused |
+| `npm run test:run` | Vitest unit, component and axe accessibility tests (107) |
 | `npm run verify:migrations` | Structural safety checks on every migration |
 | `npm run verify:vercel` | Checks `vercel.json` (build, routing, caching, security headers, CSP ↔ Supabase URL) |
-| `npm run test:db` | Applies all migrations to an in-memory Postgres and tests RLS, grants, triggers and RPCs as real users |
+| `npm run test:db` | Applies all migrations to an in-memory Postgres and tests RLS, grants, triggers and RPCs as real users (99 checks) |
 | `npm run test:all-in-one` | Proves `supabase/supabase_all_in_one.sql` builds the same database, then runs the DB tests against it |
 | `npm run check` | All of the above plus the build — the pre-merge quality gate (also run by CI) |
+| `npm run test:e2e` | Playwright browser tests on the production build at 1280×610 and 375×667, against a fake Supabase (22) |
 
 ## Database
 
@@ -69,8 +77,9 @@ The schema is versioned in `supabase/migrations/` and applied in order with `sup
 4. `20261123130000_foreign_key_indexes.sql` — an index for every foreign key.
 5. `20261123140000_directory_opt_in.sql` — members see only donors who chose to be listed.
 6. `20261124100000_second_pass_hardening.sql` — verification reset on self-edits, opt-in default, expiring contact releases, race-safe rate limits, database-clock timestamps.
+7. `20261124150000_privacy_rights_and_mfa.sql` — `export_my_data()` and `delete_my_account()` (DPDP Act), coordinators need a two-step session, and accounts with two-step get nothing from a password-only session.
 
-All six are applied to the live project. **One-file alternative:** [`supabase/supabase_all_in_one.sql`](supabase/supabase_all_in_one.sql) contains the whole schema (14 tables, 12 functions, 8 triggers, 21 RLS policies, grants, Realtime). Paste it into the Supabase SQL Editor to set up a new project; it is re-runnable, drops nothing and runs in one transaction. `scripts/live-smoke-test.sql` checks the signed-in journeys on a live project and rolls everything back.
+Migrations 1–6 are applied to the live project. **Migration 7 is not applied yet**; it needs the owner's approval (see [docs/OPERATIONS.md](docs/OPERATIONS.md)). **One-file alternative:** [`supabase/supabase_all_in_one.sql`](supabase/supabase_all_in_one.sql) contains the whole final schema (14 tables, 16 functions, 8 triggers, 32 RLS policies, grants, Realtime). It is re-runnable, drops nothing and runs in one transaction. `scripts/live-smoke-test.sql` checks the signed-in journeys on a live project (28 checks) and rolls everything back.
 
 Do not run the old helpers in `supabase/legacy-sql/`.
 
@@ -79,10 +88,27 @@ Do not run the old helpers in `supabase/legacy-sql/`.
 The repository is ready for Vercel: `vercel.json` sets the framework, build, output, SPA routing, caching and security headers, so importing it needs no manual settings. Full guide: **[docs/DEPLOY-VERCEL.md](docs/DEPLOY-VERCEL.md)**.
 
 1. Vercel → **Add New → Project → Import** this repository (settings are read from `vercel.json`).
-2. Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` for **Production and Preview**, then deploy.
-3. In Supabase → Authentication → URL Configuration, set the Site URL to the Vercel/custom domain and add `https://<domain>/**` (plus your preview URLs) to the redirect list.
+2. Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (and optionally `VITE_TURNSTILE_SITE_KEY`) for **Production and Preview**, then deploy.
+3. In Supabase → Authentication → URL Configuration, set the Site URL to the Vercel/custom domain and add `https://<domain>/**` (plus preview URLs) to the redirect list.
 
 The Vercel build stops with a clear message if the variables are missing or point to a Supabase project the Content-Security-Policy does not allow (`npm run verify:vercel` runs the same check locally).
+
+## Project layout
+
+```
+src/
+  App.jsx              providers, error boundary, two-step gate, routes
+  pages/               one lazy-loaded component per route (17)
+  components/          PageShell, AuthCard, settings sections, language switch, …
+  lib/                 Supabase client, data hooks, validation, i18n, MFA, CAPTCHA, account API
+  data/i18n/ta/        Tamil dictionary (English text is the key)
+  assets/auth/         sign-in artwork (AVIF/WebP, 1x/2x)
+  test/                component, accessibility and Tamil tests
+e2e/                   Playwright browser tests + fake Supabase
+supabase/              migrations, single-file schema, legacy (do not run)
+scripts/               DB tests, migration and Vercel verifiers, translation checker, smoke test, art generator
+docs/                  deployment, operations, audits, plans
+```
 
 ## Project documentation
 
@@ -90,13 +116,16 @@ The Vercel build stops with a clear message if the variables are missing or poin
 | --- | --- |
 | [PROJECT_REPORT.md](PROJECT_REPORT.md) | Full technical report: architecture, schema, security, testing, deployment, limitations |
 | [CLAUDE.md](CLAUDE.md) / [AGENT.md](AGENT.md) | Guidelines for AI coding assistants and contributors |
-| [docs/DEPLOY-VERCEL.md](docs/DEPLOY-VERCEL.md) | Step-by-step Vercel deployment and post-deploy checks |
-| [docs/OPERATIONS.md](docs/OPERATIONS.md) | Database deployment, Auth settings, pilot gate, incident handling |
-| [docs/AUDIT-SECOND-PASS-REPORT.md](docs/AUDIT-SECOND-PASS-REPORT.md) | Latest security, quality and performance audit |
+| [docs/DEPLOY-VERCEL.md](docs/DEPLOY-VERCEL.md) | Step-by-step Vercel deployment, Turnstile setup, post-deploy checks |
+| [docs/OPERATIONS.md](docs/OPERATIONS.md) | Database deployment, migration 7, privacy requests, two-step resets, incident handling |
+| [docs/IMPROVEMENT-PLAN.md](docs/IMPROVEMENT-PLAN.md) | The 24 Nov 2026 plan: Tamil, DPDP rights, CAPTCHA and two-step, browser tests, housekeeping |
+| [docs/AUDIT-SECOND-PASS-REPORT.md](docs/AUDIT-SECOND-PASS-REPORT.md) | Security, quality and performance audit |
 
 ## Safety commitments
 
 - No public donor phone numbers, emails, addresses, dates of birth, donation dates or medical notes.
 - Donors opt in to the pseudonymous directory and can hide themselves at any time.
 - No browser-controlled admin, verification, reward, history or coordinator permissions.
+- Coordinators act only from a two-step-verified session, enforced in the database.
+- People can download or erase their data themselves; erasure waits only while live patient care depends on it.
 - No client-side SMS endpoint; all privileged work is server-side.

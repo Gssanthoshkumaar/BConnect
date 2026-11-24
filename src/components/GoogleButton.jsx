@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { isSupabaseConfigured, supabase } from '../lib/supabaseClient'
 import { isGoogleSignInEnabled } from '../lib/authProviders'
+import { useT } from '../lib/i18n.js'
 
 function GoogleMark() {
   return (
@@ -16,7 +17,8 @@ function GoogleMark() {
 // "Continue with Google". It asks Supabase whether the Google provider is on
 // before redirecting; while it is off, it explains that below the button
 // instead of sending people to a failing Google page.
-export default function GoogleButton({ redirectTo = '/dashboard', label = 'Continue with Google', onStart }) {
+export default function GoogleButton({ redirectTo = '/dashboard', label, onStart }) {
+  const t = useT()
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
 
@@ -57,9 +59,9 @@ export default function GoogleButton({ redirectTo = '/dashboard', label = 'Conti
         className="flex h-12 w-full items-center justify-center gap-3 rounded-xl border border-slate-300 bg-white text-[15px] font-medium text-slate-900 transition hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600 disabled:opacity-60 short:h-11"
       >
         <GoogleMark />
-        {busy ? 'Opening Google…' : label}
+        {busy ? t('Opening Google…') : label ?? t('Continue with Google')}
       </button>
-      {note ? <p role="status" className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">{note}</p> : null}
+      {note ? <p role="status" className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">{t(note)}</p> : null}
     </>
   )
 }

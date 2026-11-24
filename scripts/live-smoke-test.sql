@@ -17,9 +17,10 @@ values ('e2e00000-0000-4000-8000-0000000000a1', 'E2E Test Hospital Trust', 'E2E 
 insert into public.coordinator_memberships (organization_id, user_id, role)
 values ('e2e00000-0000-4000-8000-0000000000a1', 'e2e00000-0000-4000-8000-000000000003', 'COORDINATOR');
 
-create or replace function pg_temp.e2e_as(uid text) returns void language plpgsql as $f$
+-- aal2 = a session that passed two-step verification (required for coordinators).
+create or replace function pg_temp.e2e_as(uid text, aal text default 'aal1') returns void language plpgsql as $f$
 begin
-  perform set_config('request.jwt.claims', json_build_object('sub', uid, 'role', 'authenticated')::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', uid, 'role', 'authenticated', 'aal', aal)::text, true);
   perform set_config('request.jwt.claim.sub', uid, true);
   perform set_config('request.jwt.claim.role', 'authenticated', true);
   execute 'set local role authenticated';
@@ -30,7 +31,7 @@ begin
   perform set_config('e2e.t_' || name, case when ok then 'PASS' else 'FAIL ' || coalesce(detail, '') end, true);
 end $f$;
 
-grant execute on function pg_temp.e2e_as(text), pg_temp.e2e_check(text, boolean, text) to authenticated;
+grant execute on function pg_temp.e2e_as(text, text), pg_temp.e2e_check(text, boolean, text) to authenticated;
 
 do $$
 declare
@@ -93,8 +94,13 @@ begin
   select count(*) into n from public.donor_directory where user_id = requester;
   perform pg_temp.e2e_check('04_directory_hides_unavailable', n = 0, n::text);
 
-  -- Coordinator reviews it; matching stays blocked without protected approvals.
+  -- A coordinator signed in with a password only sees nothing.
   perform pg_temp.e2e_as('e2e00000-0000-4000-8000-000000000003');
+  select count(*) into n from public.blood_requests where id = req.id;
+  perform pg_temp.e2e_check('25_coordinator_needs_two_step', n = 0, n::text);
+
+  -- Coordinator (two-step verified) reviews it; matching stays blocked without protected approvals.
+  perform pg_temp.e2e_as('e2e00000-0000-4000-8000-000000000003', 'aal2');
   select count(*) into n from public.blood_requests where id = req.id;
   perform pg_temp.e2e_check('12_coordinator_sees_queue', n = 1, n::text);
   -- The client sends a forged review time; the database clock must win.
@@ -157,6 +163,22 @@ begin
   select count(*) into n from public.contact_releases;
   perform pg_temp.e2e_check('23_expired_contact_release_hidden', n = 0, n::text);
 
+  -- Privacy rights: export, refusal while a request is open, and erasure.
+  perform pg_temp.e2e_as(requester::text);
+  select public.export_my_data() ->> 'format' into v;
+  perform pg_temp.e2e_check('26_export_my_data', v = 'b-connect-export-v1', v);
+  begin
+    perform public.delete_my_account();
+    perform pg_temp.e2e_check('27_delete_refused_while_request_open', false, 'deleted');
+  exception when others then
+    perform pg_temp.e2e_check('27_delete_refused_while_request_open', sqlerrm like '%request in progress%', sqlerrm);
+  end;
+  perform pg_temp.e2e_as(donor::text);
+  perform public.delete_my_account();
+  execute 'reset role';
+  select count(*) into n from auth.users where id = donor;
+  perform pg_temp.e2e_check('28_delete_my_account_erases_identity', n = 0, n::text);
+
   execute 'reset role';
   select column_default into v from information_schema.columns where table_schema = 'public' and table_name = 'profiles' and column_name = 'availability';
   perform pg_temp.e2e_check('24_new_profiles_default_unlisted', v like '%Unavailable%', v);
@@ -172,7 +194,9 @@ from unnest(array[
   '13_coordinator_reviews', '14_match_not_ready', '15_match_needs_approval',
   '16_requester_sees_notification', '17_mark_notification_read', '18_cannot_forge_notification',
   '19_donor_cannot_see_others_notifications', '20_review_time_from_db_clock', '21_self_edit_clears_verification',
-  '22_applicant_cannot_set_review_fields', '23_expired_contact_release_hidden', '24_new_profiles_default_unlisted'
+  '22_applicant_cannot_set_review_fields', '23_expired_contact_release_hidden', '24_new_profiles_default_unlisted',
+  '25_coordinator_needs_two_step', '26_export_my_data', '27_delete_refused_while_request_open',
+  '28_delete_my_account_erases_identity'
 ]) as name;
 
 rollback;

@@ -1,10 +1,12 @@
 import { useContext, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { AuthContext } from '../lib/auth'
+import { useT } from '../lib/i18n.js'
 import { BLOOD_GROUPS, compatibleDonorGroups } from '../lib/utils'
 import { ArrowRight, Droplet, MapPin, Search, ShieldCheck, UserPlus } from 'lucide-react'
 import QuoteCarousel from '../components/QuoteCarousel.jsx'
 
+// English keys; translated at render so a language switch updates them.
 const steps = [
   ['Request', 'Tell a verified hospital what the patient needs.'],
   ['Review', 'The hospital coordinator checks the request.'],
@@ -14,6 +16,7 @@ const steps = [
 export default function HomePage() {
   const { locationInfo, profile, user, openLocationModal } = useContext(AuthContext)
   const navigate = useNavigate()
+  const t = useT()
   const [bloodGroup, setBloodGroup] = useState('')
   const [city, setCity] = useState(locationInfo?.city || '')
   const [error, setError] = useState('')
@@ -34,20 +37,21 @@ export default function HomePage() {
   return (
     <div className="space-y-10 sm:space-y-12">
       <section className="mx-auto max-w-3xl pt-2 text-center sm:pt-6">
-        <p className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-xs font-medium text-slate-700 shadow-card">
+        {/* This badge stays in English in every language, by the owner's choice. */}
+        <p lang="en" className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-xs font-medium text-slate-700 shadow-card">
           <ShieldCheck size={14} className="text-red-400" aria-hidden="true" /> Free · Verified hospitals · Private
         </p>
         <h1 className="mt-4 text-3xl font-extrabold leading-tight tracking-tight text-slate-900 sm:text-5xl">
-          Find blood donors, <span className="text-red-600">fast</span>
+          {t('Find blood donors,')} <span className="text-red-600">{t('fast')}</span>
         </h1>
         <p className="mx-auto mt-3 max-w-xl text-base text-slate-600">
-          Choose the patient&apos;s blood group to see compatible donors. Hospitals arrange the match, so no one&apos;s number is made public.
+          {t("Choose the patient's blood group to see compatible donors. Hospitals arrange the match, so no one's number is made public.")}
         </p>
 
         <form onSubmit={search} noValidate className="mt-6 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-card sm:p-6">
           <fieldset>
-            <legend className="text-sm font-semibold text-slate-900">Patient&apos;s blood group</legend>
-            <div className="mt-2 grid grid-cols-4 gap-2 sm:grid-cols-8" role="radiogroup" aria-label="Patient's blood group">
+            <legend className="text-sm font-semibold text-slate-900">{t("Patient's blood group")}</legend>
+            <div className="mt-2 grid grid-cols-4 gap-2 sm:grid-cols-8" role="radiogroup" aria-label={t("Patient's blood group")}>
               {BLOOD_GROUPS.map((group) => {
                 const selected = bloodGroup === group
                 return (
@@ -67,32 +71,32 @@ export default function HomePage() {
               })}
             </div>
             <p className="mt-2 min-h-[1.25rem] text-xs text-slate-600" aria-live="polite">
-              {bloodGroup ? <>Can receive from <strong className="text-slate-800">{compatibleDonorGroups(bloodGroup).join(', ')}</strong></> : null}
+              {bloodGroup ? <>{t('Can receive from')} <strong className="text-slate-800">{compatibleDonorGroups(bloodGroup).join(', ')}</strong></> : null}
             </p>
           </fieldset>
 
           <div className="mt-2 flex flex-col gap-3 sm:flex-row">
             <label className="relative flex-1">
-              <span className="sr-only">City</span>
+              <span className="sr-only">{t('City')}</span>
               <MapPin size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" aria-hidden="true" />
               <input
                 type="text"
                 value={city}
                 onChange={(e) => setCity(e.target.value)}
-                placeholder="City (optional)"
+                placeholder={t('City (optional)')}
                 maxLength={80}
                 autoComplete="address-level2"
                 className="h-12 w-full rounded-lg border border-slate-300 bg-white pl-10 pr-3 text-base text-slate-900 outline-none placeholder:text-slate-500 focus:border-red-500 focus:ring-2 focus:ring-red-100"
               />
             </label>
             <button type="submit" className="inline-flex h-12 items-center justify-center gap-2 rounded-lg bg-red-600 px-6 text-base font-semibold text-white transition hover:bg-red-700">
-              <Search size={18} aria-hidden="true" /> Find donors
+              <Search size={18} aria-hidden="true" /> {t('Find donors')}
             </button>
           </div>
-          {error ? <p role="alert" className="mt-2 text-sm font-medium text-red-700">{error}</p> : null}
+          {error ? <p role="alert" className="mt-2 text-sm font-medium text-red-700">{t(error)}</p> : null}
           {!locationInfo?.city ? (
             <button type="button" onClick={openLocationModal} className="mt-3 text-sm font-medium text-red-700 underline-offset-4 hover:underline">
-              Use my current city
+              {t('Use my current city')}
             </button>
           ) : null}
         </form>
@@ -100,26 +104,26 @@ export default function HomePage() {
 
       <QuoteCarousel />
 
-      <section aria-label="Get started" className="mx-auto grid max-w-3xl gap-3 sm:grid-cols-2">
-        <ActionCard to={signedIn ? '/request-blood' : '/login'} icon={Droplet} title="Request blood" text="Send a request to a verified hospital." primary />
-        <ActionCard to={signedIn ? '/profile' : '/register'} icon={UserPlus} title={signedIn ? 'Donor availability' : 'Become a donor'} text={signedIn ? 'Choose whether hospitals can find you.' : 'Register in a few minutes.'} />
+      <section aria-label={t('Get started')} className="mx-auto grid max-w-3xl gap-3 sm:grid-cols-2">
+        <ActionCard to={signedIn ? '/request-blood' : '/login'} icon={Droplet} title={t('Request blood')} text={t('Send a request to a verified hospital.')} primary />
+        <ActionCard to={signedIn ? '/profile' : '/register'} icon={UserPlus} title={signedIn ? t('Donor availability') : t('Become a donor')} text={signedIn ? t('Choose whether hospitals can find you.') : t('Register in a few minutes.')} />
       </section>
 
       <section aria-labelledby="how-heading" className="mx-auto max-w-3xl">
-        <h2 id="how-heading" className="text-center text-lg font-bold text-slate-900">How it works</h2>
+        <h2 id="how-heading" className="text-center text-lg font-bold text-slate-900">{t('How it works')}</h2>
         <ol className="mt-4 grid gap-3 sm:grid-cols-3">
           {steps.map(([title, text], index) => (
             <li key={title} className="flex items-start gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-card sm:block sm:text-center">
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-50 text-sm font-bold text-red-700 sm:mx-auto" aria-hidden="true">{index + 1}</span>
               <div>
-                <h3 className="text-sm font-semibold text-slate-900 sm:mt-2">{title}</h3>
-                <p className="mt-0.5 text-sm text-slate-600">{text}</p>
+                <h3 className="text-sm font-semibold text-slate-900 sm:mt-2">{t(title)}</h3>
+                <p className="mt-0.5 text-sm text-slate-600">{t(text)}</p>
               </div>
             </li>
           ))}
         </ol>
         <p className="mt-4 text-center text-sm">
-          <Link to="/safety" className="font-semibold text-red-700 hover:underline">Who can donate, and blood compatibility</Link>
+          <Link to="/safety" className="font-semibold text-red-700 hover:underline">{t('Who can donate, and blood compatibility')}</Link>
         </p>
       </section>
     </div>

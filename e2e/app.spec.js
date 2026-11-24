@@ -1,0 +1,149 @@
+/**
+ * B Connect — blood donation coordination for India.
+ * Author: mukikabi2003b · flashbytes.dev
+ */
+import { expect, test } from '@playwright/test'
+import { PASSWORD, TOTP_CODE, createBackend, logIn, useFakeSupabase } from './fakeSupabase.js'
+
+const inTwoDays = () => {
+  const d = new Date(Date.now() + 2 * 86400000)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+test.describe('signed out', () => {
+  test.beforeEach(async ({ page }) => {
+    await useFakeSupabase(page, createBackend())
+  })
+
+  test('home page shows the search and emergency numbers', async ({ page }) => {
+    await page.goto('/')
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Find blood donors')
+    await expect(page.getByRole('link', { name: /Emergency 112/ })).toHaveAttribute('href', 'tel:112')
+    await expect(page).toHaveTitle(/B Connect/)
+  })
+
+  test('a signed-in page sends you to log in first', async ({ page }) => {
+    await page.goto('/dashboard')
+    await expect(page).toHaveURL(/\/login$/)
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Where Every Drop')
+  })
+
+  test('registration explains what is missing', async ({ page }) => {
+    await page.goto('/register')
+    await page.getByRole('button', { name: 'Next' }).click()
+    await expect(page.getByRole('alert')).toBeVisible()
+    await expect(page.getByLabel('Full name')).toHaveAttribute('aria-invalid', 'true')
+  })
+
+  test('forgot password never reveals whether an account exists', async ({ page }) => {
+    await page.goto('/forgot-password')
+    await page.getByLabel('Email address').fill('someone@example.com')
+    await page.getByRole('button', { name: 'Send reset link' }).click()
+    await expect(page.getByRole('status')).toContainText('If an account exists for this email')
+  })
+
+  test('the Tamil switch translates the site and is remembered', async ({ page }) => {
+    await page.goto('/')
+    await page.getByRole('button', { name: /change language/ }).first().click()
+    await expect(page.locator('html')).toHaveAttribute('lang', 'ta')
+    await expect(page.getByRole('heading', { level: 1 })).not.toContainText('Find blood donors')
+    await page.reload()
+    await expect(page.locator('html')).toHaveAttribute('lang', 'ta')
+    // The footer, header city picker and sign-in pages stay in English.
+    await expect(page.locator('footer')).toContainText('Not an emergency service')
+    await page.goto('/login')
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Where Every Drop')
+    await expect(page.getByRole('button', { name: 'Log in', exact: true })).toBeVisible()
+    await page.goto('/')
+    await page.getByRole('button', { name: /change language/ }).first().click()
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Find blood donors')
+  })
+
+  test('the log-in card fits the screen without scrolling', async ({ page }) => {
+    await page.goto('/login')
+    await expect(page.getByRole('button', { name: 'Log in', exact: true })).toBeVisible()
+    const overflow = await page.evaluate(() => document.scrollingElement.scrollHeight - window.innerHeight)
+    expect(overflow).toBeLessThanOrEqual(1)
+  })
+})
+
+test.describe('signed in', () => {
+  test('wrong password, then the right one, opens the dashboard', async ({ page }) => {
+    await useFakeSupabase(page, createBackend())
+    await logIn(page, { password: 'wrong-password' })
+    await expect(page.getByRole('alert')).toContainText('Incorrect email or password')
+    await page.getByLabel('Password', { exact: true }).fill(PASSWORD)
+    await page.getByRole('button', { name: 'Log in', exact: true }).click()
+    await expect(page).toHaveURL(/\/dashboard$/)
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Hello, Asha')
+  })
+
+  test('an account with two-step verification needs the code', async ({ page }) => {
+    const backend = createBackend({ withTwoStep: true })
+    await useFakeSupabase(page, backend)
+    await logIn(page)
+    await expect(page.getByRole('heading', { name: 'Enter Your Code' })).toBeVisible()
+    // Nothing of the account loads before the code is right.
+    expect(backend.calls.some((call) => call.path === '/rest/v1/blood_requests')).toBe(false)
+    await page.getByLabel('6-digit code').fill('000000')
+    await page.getByRole('button', { name: 'Verify and continue' }).click()
+    await expect(page.getByRole('alert')).toContainText('did not work')
+    await page.getByLabel('6-digit code').fill(TOTP_CODE)
+    await page.getByRole('button', { name: 'Verify and continue' }).click()
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Hello, Asha')
+  })
+
+  test('a blood request goes to the partner through the atomic RPC', async ({ page }) => {
+    const backend = createBackend()
+    await useFakeSupabase(page, backend)
+    await logIn(page)
+    await expect(page).toHaveURL(/\/dashboard$/)
+    await page.goto('/request-blood')
+    const form = page.locator('form')
+    await form.locator('select[name="blood_group"]').selectOption('O+')
+    await form.locator('select[name="city"]').selectOption('Chennai')
+    await form.getByLabel('Patient reference').fill('AK')
+    await form.getByLabel('Date').fill(inTwoDays())
+    await form.getByRole('checkbox').check()
+    await form.getByRole('button', { name: /submit for coordinator review/i }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'Request submitted' })).toBeVisible()
+    const rpc = backend.calls.find((call) => call.path === '/rest/v1/rpc/create_pilot_request')
+    expect(rpc.body).toMatchObject({ p_blood_group: 'O+', p_city: 'Chennai', p_partner_organization_id: 'org-1' })
+  })
+
+  test('in Tamil, no page is wider than the screen', async ({ page }) => {
+    await useFakeSupabase(page, createBackend())
+    await logIn(page)
+    await expect(page).toHaveURL(/\/dashboard$/)
+    // Each page.goto below reloads the app, which reads the saved language.
+    await page.evaluate(() => localStorage.setItem('bconnect-language', 'ta'))
+    for (const path of ['/', '/dashboard', '/find-blood', '/request-blood', '/notifications', '/profile', '/settings', '/privacy']) {
+      await page.goto(path)
+      await expect(page.locator('main h1')).toBeVisible()
+      await expect(page.locator('html')).toHaveAttribute('lang', 'ta')
+      const overflow = await page.evaluate(() => document.scrollingElement.scrollWidth - window.innerWidth)
+      expect(overflow, `${path} is wider than the screen`).toBeLessThanOrEqual(1)
+    }
+  })
+
+  test('you can download your data and delete your account', async ({ page }) => {
+    const backend = createBackend()
+    await useFakeSupabase(page, backend)
+    await logIn(page)
+    await expect(page).toHaveURL(/\/dashboard$/)
+    await page.goto('/settings')
+
+    const download = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Download', exact: true }).click()
+    expect((await download).suggestedFilename()).toMatch(/^b-connect-my-data-\d{4}-\d{2}-\d{2}\.json$/)
+
+    await page.getByRole('button', { name: 'Delete account' }).click()
+    const confirm = page.getByRole('button', { name: 'Delete my account permanently' })
+    await expect(confirm).toBeDisabled()
+    await page.getByLabel('Type DELETE to confirm').fill('DELETE')
+    await confirm.click()
+    await expect(page).toHaveURL(/\/login$/)
+    await expect(page.getByRole('status')).toContainText('Your account and its data were deleted')
+    expect(backend.deleted).toBe(true)
+  })
+})

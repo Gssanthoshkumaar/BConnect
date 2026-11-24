@@ -39,7 +39,10 @@ for (const key of ['content-security-policy', 'strict-transport-security', 'x-co
   check(`header ${key}`, Boolean(global[key]))
 }
 const csp = global['content-security-policy'] || ''
-check("CSP: scripts only from 'self'", /script-src 'self'(;|$)/.test(csp))
+// The only outside script and frame allowed is Cloudflare Turnstile (bot check).
+check("CSP: scripts only from 'self' and Turnstile", /script-src 'self' https:\/\/challenges\.cloudflare\.com(;|$)/.test(csp))
+check('CSP: frames only from Turnstile', /frame-src https:\/\/challenges\.cloudflare\.com(;|$)/.test(csp))
+check("CSP: no inline or eval scripts", !/script-src[^;]*'unsafe-(inline|eval)'/.test(csp))
 check("CSP: no framing (frame-ancestors 'none')", csp.includes("frame-ancestors 'none'"))
 const hosts = cspSupabaseHosts(config)
 check('CSP allows one Supabase host over https and wss', hosts.https.length === 1 && hosts.wss.length === 1 && hosts.https[0] === hosts.wss[0], JSON.stringify(hosts))

@@ -49,6 +49,25 @@ const migrations = [
     ],
     forbidden: ['using (true)', "default 'available'", "'o+')"],
   },
+  {
+    file: 'supabase/migrations/20261124150000_privacy_rights_and_mfa.sql',
+    required: [
+      'function public.export_my_data()',
+      'function public.delete_my_account()',
+      'function public.is_active_coordinator(p_organization_id uuid)',
+      "auth.jwt() ->> 'aal'), '') = 'aal2'",
+      'revoke all on function public.export_my_data() from public, anon',
+      'revoke all on function public.delete_my_account() from public, anon',
+      'revoke all on function public.is_active_coordinator(uuid) from public, anon',
+      'set search_path = public, pg_temp',
+      'if uid is null then',
+      'alter policy blood_requests_read_requester_or_coordinator',
+      'function public.session_meets_mfa()',
+      'as restrictive for all to authenticated',
+      'auth.mfa_factors',
+    ],
+    forbidden: ['using (true)', 'grant all', 'to anon', 'drop policy', 'drop table'],
+  },
 ]
 
 const files = await readdir('supabase/migrations')

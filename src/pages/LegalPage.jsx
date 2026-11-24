@@ -1,8 +1,9 @@
-import { useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { safeStorage } from '../lib/utils.js'
 import BloodGuide from '../components/BloodGuide.jsx'
+import { useLanguage } from '../lib/i18n.js'
 
+// English is the key; the Tamil text lives in src/data/i18n/ta/account.js.
+// The language comes from the switch in the header (and Settings).
 const content = {
   '/privacy': {
     title: 'Privacy and data use',
@@ -10,6 +11,7 @@ const content = {
       'B Connect stores only the information needed to coordinate a reviewed request: your account details, blood group, city, and the requests you submit.',
       'Donor directory entries are pseudonymous. They show only a generated name, blood group, city, and whether a partner has reviewed the donor. They never display phone numbers, addresses, email addresses, dates of birth, donation dates, or clinical information. You choose whether to be listed and can hide yourself at any time from your profile.',
       'Direct contact details are released only after a verified coordinator approves a match. If you use “Use my current city”, your coordinates are sent once to OpenStreetMap to find the city name; only the city is kept, on your device.',
+      'Your rights under the Digital Personal Data Protection Act, 2023: in Settings → Your data you can download a copy of everything we hold about you, and permanently delete your account. Deletion erases your account, profile, donor listing, requests, consents and alerts. While a request is in progress or you are matched as a donor, the partner coordinator must close it first so that patient care is not interrupted.',
     ],
   },
   '/terms': {
@@ -28,53 +30,36 @@ const content = {
   },
 }
 
-const tamilSafety = {
-  title: 'அவசர மற்றும் தகுதிச் சுட்டுரை',
-  paragraphs: ['உயிருக்கு ஆபத்தான அவசரநிலையில் உடனே உள்ளூர் அவசர சேவையையோ மருத்துவமனையையோ தொடர்புகொள்ளுங்கள். B Connect க்காக காத்திருந்து சிகிச்சையை தாமதப்படுத்த வேண்டாம். தகுதி, பரிசோதனை மற்றும் பொருத்தத்தன்மையை கூட்டாளர் மற்றும் மருத்துவக் குழுவே உறுதிப்படுத்தும்.'],
-}
-
 export default function LegalPage() {
   const location = useLocation()
+  const { language, t } = useLanguage()
   const isSafety = location.pathname === '/safety'
-  const [language, setLanguage] = useState(() => (safeStorage.get('bconnect-language') === 'ta' ? 'ta' : 'en'))
-  const page = isSafety && language === 'ta' ? tamilSafety : (content[location.pathname] || content['/safety'])
-
-  const chooseLanguage = (value) => {
-    setLanguage(value)
-    safeStorage.set('bconnect-language', value)
-  }
+  const page = content[location.pathname] || content['/safety']
+  const lang = language === 'ta' ? 'ta' : 'en'
 
   return (
     <div className={`mx-auto space-y-6 ${isSafety ? 'max-w-5xl' : 'max-w-3xl'}`}>
-      <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-card sm:p-8" lang={isSafety && language === 'ta' ? 'ta' : 'en'}>
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <p className="text-xs font-semibold uppercase tracking-wider text-red-700">{isSafety ? 'Help & safety' : 'B Connect pilot'}</p>
-          {isSafety ? (
-            <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700" lang="en">
-              Language
-              <select value={language} onChange={(event) => chooseLanguage(event.target.value)} className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-red-200">
-                <option value="en">English</option>
-                <option value="ta" lang="ta">தமிழ்</option>
-              </select>
-            </label>
-          ) : null}
-        </div>
-        <h1 className="mt-3 text-2xl font-bold text-slate-900 sm:text-3xl">{page.title}</h1>
+      <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-card sm:p-8" lang={lang}>
+        <p className="text-xs font-semibold uppercase tracking-wider text-red-700">{isSafety ? t('Help & safety') : t('B Connect pilot')}</p>
+        <h1 className="mt-3 text-2xl font-bold text-slate-900 sm:text-3xl">{t(page.title)}</h1>
+        {lang === 'ta' && !isSafety ? (
+          <p className="mt-3 rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-700">{t('The English text is the authoritative version.')}</p>
+        ) : null}
         <div className="mt-4 space-y-4">
-          {page.paragraphs.map((text) => <p key={text} className="text-base leading-7 text-slate-700">{text}</p>)}
+          {page.paragraphs.map((text) => <p key={text} className="text-base leading-7 text-slate-700">{t(text)}</p>)}
         </div>
         {isSafety ? (
-          <div className="mt-6 grid grid-cols-2 gap-3 sm:max-w-md" lang="en">
-            <a href="tel:112" className="rounded-xl bg-strip px-4 py-3 text-white hover:opacity-95"><span className="block text-xs text-slate-200">All emergencies</span><span className="text-xl font-extrabold">112</span></a>
-            <a href="tel:108" className="rounded-xl bg-strip px-4 py-3 text-white hover:opacity-95"><span className="block text-xs text-slate-200">Ambulance</span><span className="text-xl font-extrabold">108</span></a>
+          <div className="mt-6 grid grid-cols-2 gap-3 sm:max-w-md">
+            <a href="tel:112" className="rounded-xl bg-strip px-4 py-3 text-white hover:opacity-95"><span className="block text-xs text-slate-200">{t('All emergencies')}</span><span className="text-xl font-extrabold">112</span></a>
+            <a href="tel:108" className="rounded-xl bg-strip px-4 py-3 text-white hover:opacity-95"><span className="block text-xs text-slate-200">{t('Ambulance')}</span><span className="text-xl font-extrabold">108</span></a>
           </div>
         ) : null}
       </section>
       {isSafety ? <BloodGuide /> : null}
-      <nav aria-label="Pilot policies" className="flex flex-wrap gap-4 text-sm font-semibold text-red-700">
-        <Link to="/privacy" className="underline-offset-4 hover:underline">Privacy</Link>
-        <Link to="/terms" className="underline-offset-4 hover:underline">Terms</Link>
-        <Link to="/safety" className="underline-offset-4 hover:underline">Safety guidance</Link>
+      <nav aria-label={t('Pilot policies')} className="flex flex-wrap gap-4 text-sm font-semibold text-red-700">
+        <Link to="/privacy" className="underline-offset-4 hover:underline">{t('Privacy')}</Link>
+        <Link to="/terms" className="underline-offset-4 hover:underline">{t('Terms')}</Link>
+        <Link to="/safety" className="underline-offset-4 hover:underline">{t('Safety guidance')}</Link>
       </nav>
     </div>
   )

@@ -6,9 +6,12 @@ import { citiesFor, countries, statesFor } from '../lib/locationData'
 import { BLOOD_GROUPS, friendlyError, locateCity } from '../lib/utils'
 import { normalisePhone, validateRegistrationStep } from '../lib/validation'
 import AuthCard from '../components/AuthCard'
-import { Field, SelectField } from '../components/AuthFields'
+import { Field, LinkedText, SelectField } from '../components/AuthFields'
 import GoogleButton from '../components/GoogleButton'
+import CaptchaField from '../components/CaptchaField'
+import { CAPTCHA_MISSING, captchaEnabled, withCaptcha } from '../lib/captcha'
 import { ArrowLeft, MapPin } from 'lucide-react'
+import { useT } from '../lib/i18n.js'
 
 const initialForm = {
   fullName: '', email: '', phone: '', password: '', confirmPassword: '',
@@ -61,12 +64,15 @@ export default function RegisterPage() {
   const { setProfile, syncSession, session } = useContext(AuthContext)
   const navigate = useNavigate()
   const location = useLocation()
+  const t = useT()
   const [form, setForm] = useState(initialForm)
   const [step, setStep] = useState(1)
   const [loading, setLoading] = useState(false)
   const [submitted, setSubmitted] = useState(false)
   const [invalidField, setInvalidField] = useState('')
   const [locating, setLocating] = useState(false)
+  const [captchaToken, setCaptchaToken] = useState('')
+  const [captchaReset, setCaptchaReset] = useState(0)
   const [notice, setNotice] = useState(() => (isSupabaseConfigured
     ? { type: 'info', message: '' }
     : { type: 'warning', message: 'Preview mode: Supabase is not configured, so nothing is saved.' }))
@@ -111,7 +117,7 @@ export default function RegisterPage() {
     try {
       const geo = await locateCity()
       setForm((current) => ({ ...current, country: geo.country || current.country, state: geo.state || '', city: geo.city }))
-      setNotice({ type: 'success', message: `Location set to ${geo.city}. Check the details below.` })
+      setNotice({ type: 'success', message: 'Location set to {city}. Check the details below.', vars: { city: geo.city } })
     } catch (error) {
       setNotice({ type: 'warning', message: error.message })
     } finally {
@@ -179,11 +185,17 @@ export default function RegisterPage() {
       return
     }
 
+    if (captchaEnabled && !captchaToken) {
+      setNotice({ type: 'error', message: CAPTCHA_MISSING })
+      setLoading(false)
+      return
+    }
+
     try {
       const { data, error } = await supabase.auth.signUp({
         email: form.email.trim().toLowerCase(),
         password: form.password,
-        options: { data: metadata, emailRedirectTo: `${window.location.origin}/login` },
+        options: withCaptcha({ data: metadata, emailRedirectTo: `${window.location.origin}/login` }, captchaToken),
       })
       if (error) throw error
       if (data.session) {
@@ -203,6 +215,7 @@ export default function RegisterPage() {
       setNotice({ type: 'error', message })
     } finally {
       setLoading(false)
+      setCaptchaReset((n) => n + 1)
     }
   }
 
@@ -219,21 +232,21 @@ export default function RegisterPage() {
   const selectId = (name) => `reg-${name}-select`
 
   return (
-    <AuthCard>
+    <AuthCard art="register">
       <div className="flex items-center justify-between">
         <button
           type="button"
           onClick={handleBack}
           className="inline-flex w-fit items-center gap-1.5 rounded-md py-1 text-sm font-medium text-slate-900 transition hover:text-red-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600"
         >
-          <ArrowLeft size={16} aria-hidden="true" /> Back
+          <ArrowLeft size={16} aria-hidden="true" /> {t('Back')}
         </button>
-        <p className="text-xs font-medium text-slate-600">Step {step} of {TOTAL_STEPS}</p>
+        <p className="text-xs font-medium text-slate-600">{t('Step {step} of {total}', { step, total: TOTAL_STEPS })}</p>
       </div>
 
-      <p className="mt-4 text-base text-slate-900 md:mt-5 md:text-lg short:mt-2 tiny:hidden">Sign up to</p>
+      <p className="mt-4 text-base text-slate-900 md:mt-5 md:text-lg short:mt-2 tiny:hidden">{t('Sign up to')}</p>
       <h1 className="mt-0.5 whitespace-nowrap font-serif tiny:mt-2 text-[2.05rem] font-normal leading-[1.08] tracking-[-0.01em] text-slate-950 sm:text-[2.6rem] md:text-[clamp(1.9rem,3.5vw,2.9rem)] short:md:text-[clamp(1.9rem,3.2vw,2.4rem)]">
-        Become a Lifesaver
+        {t('Become a Lifesaver')}
       </h1>
 
       {/* Progress: one bar per step. */}
@@ -244,57 +257,57 @@ export default function RegisterPage() {
       </div>
       <div className="mt-3 short:mt-2">
         <h2 ref={headingRef} tabIndex={-1} className="text-base font-semibold text-slate-950 focus:outline-none">
-          {current.title}
+          {t(current.title)}
         </h2>
-        <p className="text-xs text-slate-600 short:hidden">{current.subtitle}</p>
+        <p className="text-xs text-slate-600 short:hidden">{t(current.subtitle)}</p>
       </div>
 
       <form className="mt-3 space-y-2.5" onSubmit={step < TOTAL_STEPS ? handleNext : handleRegister} noValidate>
         {step === 1 && (
           <>
             <div className="grid gap-2.5 md:grid-cols-2">
-              <Field {...fieldProps('fullName')} label="Full name" autoComplete="name" maxLength={120} />
-              <Field {...fieldProps('phone', { describedBy: 'reg-phone-hint' })} label="Phone number" type="tel" autoComplete="tel" />
+              <Field {...fieldProps('fullName')} label={t('Full name')} autoComplete="name" maxLength={120} />
+              <Field {...fieldProps('phone', { describedBy: 'reg-phone-hint' })} label={t('Phone number')} type="tel" autoComplete="tel" />
             </div>
-            <Field {...fieldProps('email')} label="Email address" type="email" autoComplete="email" />
+            <Field {...fieldProps('email')} label={t('Email address')} type="email" autoComplete="email" />
             {/* Side by side even on phones: two short fields, one row. */}
             <div className="grid grid-cols-2 gap-2.5">
-              <Field {...fieldProps('password')} label="Password" type="password" autoComplete="new-password" />
-              <Field {...fieldProps('confirmPassword')} label={<>Confirm<span className="sr-only sm:not-sr-only"> password</span></>} type="password" autoComplete="new-password" />
+              <Field {...fieldProps('password')} label={t('Password')} type="password" autoComplete="new-password" />
+              <Field {...fieldProps('confirmPassword')} label={<>{t('Confirm')}<span className="sr-only sm:not-sr-only"> {t('password')}</span></>} type="password" autoComplete="new-password" />
             </div>
-            <p id="reg-phone-hint" className="text-xs text-slate-600">Phone with country code, e.g. +91 98765 43210. Kept private until a match is approved.</p>
+            <p id="reg-phone-hint" className="text-xs text-slate-600">{t('Phone with country code, e.g. +91 98765 43210. Kept private until a match is approved.')}</p>
           </>
         )}
 
         {step === 2 && (
           <>
             <div className="grid gap-2.5 md:grid-cols-2">
-              <Field {...fieldProps('dateOfBirth', { describedBy: 'reg-dob-hint' })} label="Date of birth" type="date" autoComplete="bday" max={maxBirthDate()} />
-              <SelectField id={selectId('bloodGroup')} name="bloodGroup" label="Blood group" value={form.bloodGroup} onChange={updateField} options={BLOOD_GROUPS} placeholder="Select your blood group" invalid={invalidField === 'bloodGroup'} />
+              <Field {...fieldProps('dateOfBirth', { describedBy: 'reg-dob-hint' })} label={t('Date of birth')} type="date" autoComplete="bday" max={maxBirthDate()} />
+              <SelectField id={selectId('bloodGroup')} name="bloodGroup" label={t('Blood group')} value={form.bloodGroup} onChange={updateField} options={BLOOD_GROUPS} placeholder={t('Select your blood group')} invalid={invalidField === 'bloodGroup'} />
             </div>
-            <p id="reg-dob-hint" className="text-xs text-slate-600">Donors must be 18 or older. Your date of birth is never shown to other users.</p>
-            <p className="rounded-xl bg-field px-4 py-3 text-xs leading-5 text-slate-700">Not sure of your blood group? Check with a blood bank before registering — an incorrect group is unsafe for patients.</p>
+            <p id="reg-dob-hint" className="text-xs text-slate-600">{t('Donors must be 18 or older. Your date of birth is never shown to other users.')}</p>
+            <p className="rounded-xl bg-field px-4 py-3 text-xs leading-5 text-slate-700">{t('Not sure of your blood group? Check with a blood bank before registering — an incorrect group is unsafe for patients.')}</p>
           </>
         )}
 
         {step === 3 && (
           <>
             <button type="button" onClick={handleUseLocation} disabled={locating} className="inline-flex items-center gap-1.5 rounded-md py-1 text-sm font-medium text-red-700 hover:underline disabled:opacity-60">
-              <MapPin size={16} aria-hidden="true" /> {locating ? 'Finding your city…' : 'Use my current city'}
+              <MapPin size={16} aria-hidden="true" /> {locating ? t('Finding your city…') : t('Use my current city')}
             </button>
             <div className="grid gap-2.5 md:grid-cols-2">
-              <SelectField id={selectId('country')} name="country" label="Country" value={form.country} onChange={(e) => setForm((c) => ({ ...c, country: e.target.value, state: '', city: '' }))} options={countries} placeholder="Select country" invalid={invalidField === 'country'} />
-              <SelectField id={selectId('state')} name="state" label="State" value={stateIsCustom ? 'Other' : form.state} onChange={(e) => setForm((c) => ({ ...c, state: e.target.value, city: '' }))} options={[...states, 'Other']} placeholder="Select state" invalid={invalidField === 'state'} />
+              <SelectField id={selectId('country')} name="country" label={t('Country')} value={form.country} onChange={(e) => setForm((c) => ({ ...c, country: e.target.value, state: '', city: '' }))} options={countries} placeholder={t('Select country')} invalid={invalidField === 'country'} />
+              <SelectField id={selectId('state')} name="state" label={t('State')} value={stateIsCustom ? 'Other' : form.state} onChange={(e) => setForm((c) => ({ ...c, state: e.target.value, city: '' }))} options={[...states, 'Other']} placeholder={t('Select state')} invalid={invalidField === 'state'} />
             </div>
             {stateIsCustom ? (
               <div className="grid gap-2.5 md:grid-cols-2">
-                <Field {...fieldProps('state')} value={form.state === 'Other' ? '' : form.state} label="State name" maxLength={80} />
-                <Field {...fieldProps('city')} value={form.city === 'Other' ? '' : form.city} label="City" maxLength={80} />
+                <Field {...fieldProps('state')} value={form.state === 'Other' ? '' : form.state} label={t('State name')} maxLength={80} />
+                <Field {...fieldProps('city')} value={form.city === 'Other' ? '' : form.city} label={t('City')} maxLength={80} />
               </div>
             ) : (
               <div className="grid gap-2.5 md:grid-cols-2">
-                <SelectField id={selectId('city')} name="city" label="City" value={cityIsCustom ? 'Other' : form.city} onChange={(e) => setForm((c) => ({ ...c, city: e.target.value }))} options={[...cities, 'Other']} placeholder={form.state ? 'Select city' : 'Select a state first'} disabled={!form.state} invalid={invalidField === 'city'} />
-                {cityIsCustom ? <Field {...fieldProps('city')} value={form.city === 'Other' ? '' : form.city} label="City name" maxLength={80} /> : null}
+                <SelectField id={selectId('city')} name="city" label={t('City')} value={cityIsCustom ? 'Other' : form.city} onChange={(e) => setForm((c) => ({ ...c, city: e.target.value }))} options={[...cities, 'Other']} placeholder={form.state ? t('Select city') : t('Select a state first')} disabled={!form.state} invalid={invalidField === 'city'} />
+                {cityIsCustom ? <Field {...fieldProps('city')} value={form.city === 'Other' ? '' : form.city} label={t('City name')} maxLength={80} /> : null}
               </div>
             )}
           </>
@@ -303,26 +316,36 @@ export default function RegisterPage() {
         {step === 4 && (
           <>
             <dl className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl bg-field px-4 py-3 text-sm short:gap-y-1 short:py-2">
-              <Summary label="Name" value={form.fullName} />
-              <Summary label="Phone" value={form.phone} />
-              <Summary label="Email" value={form.email} wide />
-              <Summary label="Blood group" value={form.bloodGroup} />
-              <Summary label="City" value={[form.city, form.state].filter(Boolean).join(', ')} />
+              <Summary label={t('Name')} value={form.fullName} />
+              <Summary label={t('Phone')} value={form.phone} />
+              <Summary label={t('Email')} value={form.email} wide />
+              <Summary label={t('Blood group')} value={form.bloodGroup} />
+              <Summary label={t('City')} value={[form.city, form.state].filter(Boolean).join(', ')} />
             </dl>
             <label className="flex items-start gap-3 text-[13px] leading-5 text-slate-700">
               <input type="checkbox" name="listInDirectory" checked={form.listInDirectory} onChange={updateField} className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-400 text-red-600 focus:ring-red-500" />
-              <span><strong className="font-semibold text-slate-900">List me as an available donor.</strong> Signed-in members see only a pseudonymous entry with your blood group and city. You can change this any time.</span>
+              <span><strong className="font-semibold text-slate-900">{t('List me as an available donor.')}</strong> {t('Signed-in members see only a pseudonymous entry with your blood group and city. You can change this any time.')}</span>
             </label>
             <label className="flex items-start gap-3 text-[13px] leading-5 text-slate-700">
               <input id="reg-acceptTerms" type="checkbox" name="acceptTerms" checked={form.acceptTerms} onChange={updateField} aria-invalid={invalidField === 'acceptTerms' || undefined} className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-400 text-red-600 focus:ring-red-500" />
-              <span>I have read the <Link to="/terms" target="_blank" className="font-semibold text-red-700 underline">pilot terms</Link> and the <Link to="/privacy" target="_blank" className="font-semibold text-red-700 underline">privacy notice</Link>, and I understand eligibility to donate is confirmed by medical staff.</span>
+              <span>
+                <LinkedText
+                  text={t('I have read the {terms} and the {privacy}, and I understand eligibility to donate is confirmed by medical staff.')}
+                  links={{
+                    terms: <Link to="/terms" target="_blank" className="font-semibold text-red-700 underline">{t('pilot terms')}</Link>,
+                    privacy: <Link to="/privacy" target="_blank" className="font-semibold text-red-700 underline">{t('privacy notice')}</Link>,
+                  }}
+                />
+              </span>
             </label>
           </>
         )}
 
+        {step === TOTAL_STEPS ? <CaptchaField onToken={setCaptchaToken} resetKey={captchaReset} /> : null}
+
         {notice.message ? (
           <p id="reg-notice" role={notice.type === 'error' ? 'alert' : 'status'} className={`rounded-lg px-3 py-2 text-sm ${noticeStyle[notice.type] || noticeStyle.info}`}>
-            {notice.message}
+            {t(notice.message, notice.vars)}
           </p>
         ) : null}
 
@@ -331,7 +354,7 @@ export default function RegisterPage() {
           disabled={step === TOTAL_STEPS && (loading || submitted)}
           className="h-12 w-full rounded-xl bg-red-600 text-[15px] font-semibold text-white transition hover:bg-red-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600 focus-visible:ring-offset-2 focus-visible:ring-offset-paper disabled:cursor-not-allowed disabled:opacity-60 short:h-11"
         >
-          {step < TOTAL_STEPS ? 'Next' : loading ? 'Creating account…' : 'Create account'}
+          {step < TOTAL_STEPS ? t('Next') : loading ? t('Creating account…') : t('Create account')}
         </button>
       </form>
 
@@ -339,19 +362,25 @@ export default function RegisterPage() {
         <>
           {/* The "or" divider is dropped on short screens to save a row. */}
           <div className="my-3 flex items-center gap-3 text-xs text-slate-600 short:hidden" aria-hidden="true">
-            <span className="h-px flex-1 bg-slate-300" />or<span className="h-px flex-1 bg-slate-300" />
+            <span className="h-px flex-1 bg-slate-300" />{t('or')}<span className="h-px flex-1 bg-slate-300" />
           </div>
           <div className="hidden short:block short:h-2.5" aria-hidden="true" />
-          <GoogleButton label="Sign up with Google" onStart={() => setNotice({ type: 'info', message: '' })} />
+          <GoogleButton label={t('Sign up with Google')} onStart={() => setNotice({ type: 'info', message: '' })} />
         </>
       ) : null}
 
       <p className="mt-3 text-center text-sm text-slate-700 short:mt-2">
-        Already have an account? <Link to="/login" className="font-semibold text-red-700 underline-offset-4 hover:underline">Log in</Link>
+        {t('Already have an account?')} <Link to="/login" className="font-semibold text-red-700 underline-offset-4 hover:underline">{t('Log in')}</Link>
       </p>
 
       <p className="mt-auto pt-4 text-center text-xs leading-5 text-slate-600 short:pt-3">
-        By signing up you agree to the <Link to="/terms" className="font-medium text-slate-800 underline underline-offset-2 hover:text-red-700">Terms of Use</Link> and <Link to="/privacy" className="font-medium text-slate-800 underline underline-offset-2 hover:text-red-700">Privacy Policy</Link>.
+        <LinkedText
+          text={t('By signing up you agree to the {terms} and {privacy}.')}
+          links={{
+            terms: <Link to="/terms" className="font-medium text-slate-800 underline underline-offset-2 hover:text-red-700">{t('Terms of Use')}</Link>,
+            privacy: <Link to="/privacy" className="font-medium text-slate-800 underline underline-offset-2 hover:text-red-700">{t('Privacy Policy')}</Link>,
+          }}
+        />
       </p>
     </AuthCard>
   )

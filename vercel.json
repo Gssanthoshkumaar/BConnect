@@ -15,7 +15,7 @@
         { "key": "Strict-Transport-Security", "value": "max-age=63072000; includeSubDomains" },
         { "key": "Cross-Origin-Opener-Policy", "value": "same-origin" },
         { "key": "Permissions-Policy", "value": "geolocation=(self), camera=(), microphone=(), payment=(), usb=()" },
-        { "key": "Content-Security-Policy", "value": "default-src 'self'; connect-src 'self' https://kkcwwbcmgvgmywsrvysj.supabase.co wss://kkcwwbcmgvgmywsrvysj.supabase.co https://nominatim.openstreetmap.org; img-src 'self' data: blob: https:; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; media-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests" }
+        { "key": "Content-Security-Policy", "value": "default-src 'self'; connect-src 'self' https://kkcwwbcmgvgmywsrvysj.supabase.co wss://kkcwwbcmgvgmywsrvysj.supabase.co https://nominatim.openstreetmap.org; img-src 'self' data: blob: https:; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; font-src 'self' data:; media-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests" }
       ]
     },
     {

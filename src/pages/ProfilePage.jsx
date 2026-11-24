@@ -6,8 +6,16 @@ import { validateProfileEdit } from '../lib/validation'
 import Toast from '../components/Toast'
 import { citiesFor, statesFor } from '../lib/locationData'
 import { MapPin, LogOut, ShieldCheck } from 'lucide-react'
+import { useT } from '../lib/i18n.js'
 
 const fieldClass = 'w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none transition focus:border-red-500 focus:ring-2 focus:ring-red-100'
+
+// Notices are kept in English with their values and translated when shown,
+// so switching language also changes a notice already on screen.
+function translateMessage(t, text, vars) {
+  if (!vars) return t(text)
+  return t(text, Object.fromEntries(Object.entries(vars).map(([key, value]) => [key, typeof value === 'string' ? t(value) : value])))
+}
 
 function draftFrom(profile) {
   return {
@@ -29,6 +37,7 @@ export default function ProfilePage() {
   const [manualCity, setManualCity] = useState(false)
   const [draft, setDraft] = useState(() => draftFrom(profile))
   const [notice, setNotice] = useState({ type: 'info', message: '' })
+  const t = useT()
 
   const setField = (key, value) => setDraft((current) => ({ ...current, [key]: value }))
 
@@ -68,7 +77,7 @@ export default function ProfilePage() {
       const geo = await locateCity()
       setManualCity(false)
       setDraft((current) => ({ ...current, city: geo.city, state: geo.state || current.state, country: geo.country || current.country }))
-      setNotice({ type: 'success', message: `Detected ${geo.city}. Review and save your changes.` })
+      setNotice({ type: 'success', message: 'Detected {city}. Review and save your changes.', vars: { city: geo.city } })
     } catch (err) {
       setNotice({ type: 'warning', message: err.message })
     } finally {
@@ -96,7 +105,7 @@ export default function ProfilePage() {
       setNotice({ type: 'success', message: isSupabaseConfigured ? 'Profile saved.' : 'Preview mode: changes are kept until you reload.' })
     } catch (err) {
       console.error('Profile save failed:', err)
-      setNotice({ type: 'error', message: `Your changes were not saved. ${friendlyError(err, 'Please try again.')}` })
+      setNotice({ type: 'error', message: 'Your changes were not saved. {reason}', vars: { reason: friendlyError(err, 'Please try again.') } })
     } finally {
       setSaving(false)
     }
@@ -109,7 +118,7 @@ export default function ProfilePage() {
       await persist({ availability: next })
       setNotice({ type: 'success', message: next === 'Available' ? 'You are listed as an available donor.' : 'You are no longer listed as available.' })
     } catch (err) {
-      setNotice({ type: 'error', message: `Availability was not changed. ${friendlyError(err, 'Please try again.')}` })
+      setNotice({ type: 'error', message: 'Availability was not changed. {reason}', vars: { reason: friendlyError(err, 'Please try again.') } })
     } finally {
       setAvailabilitySaving(false)
     }
@@ -125,7 +134,7 @@ export default function ProfilePage() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-8 py-4">
-      <Toast message={notice.message} type={notice.type} onDismiss={() => setNotice({ type: 'info', message: '' })} />
+      <Toast message={notice.message ? translateMessage(t, notice.message, notice.vars) : ''} type={notice.type} onDismiss={() => setNotice({ type: 'info', message: '' })} />
 
       <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -135,43 +144,43 @@ export default function ProfilePage() {
             </div>
             <div>
               <p className="flex items-center gap-1.5 text-sm uppercase tracking-wider text-red-700">
-                {profile?.verified ? <><ShieldCheck size={14} aria-hidden="true" /> Partner-reviewed donor</> : 'Donor profile'}
+                {profile?.verified ? <><ShieldCheck size={14} aria-hidden="true" /> {t('Partner-reviewed donor')}</> : t('Donor profile')}
               </p>
-              <h1 className="mt-1 text-2xl font-extrabold text-slate-900">{profile?.full_name || 'Your profile'}</h1>
+              <h1 className="mt-1 text-2xl font-extrabold text-slate-900">{profile?.full_name || t('Your profile')}</h1>
               <p className="text-sm text-slate-600">{profile?.email}</p>
             </div>
           </div>
           <div className="flex flex-wrap gap-2.5">
             {!editing ? (
               <button type="button" onClick={startEditing} className="rounded-lg border border-slate-200 bg-white px-5 py-2.5 text-xs font-bold text-slate-700 transition hover:bg-slate-50">
-                Edit profile
+                {t('Edit profile')}
               </button>
             ) : null}
             <button type="button" onClick={handleLogout} disabled={loggingOut} className="disabled:opacity-60 inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-5 py-2.5 text-xs font-bold text-red-700 transition hover:bg-red-100">
               <LogOut size={13} aria-hidden="true" />
-              <span>Log out</span>
+              <span>{t('Log out')}</span>
             </button>
           </div>
         </div>
 
         <div className="mt-8 grid gap-6 text-sm sm:grid-cols-2">
           <div className="space-y-1 rounded-3xl bg-slate-50 p-6">
-            <p className="text-slate-600">Blood group</p>
-            <p className="text-base font-bold text-slate-900">{profile?.blood_group || 'Not set — contact a partner to record it'}</p>
+            <p className="text-slate-600">{t('Blood group')}</p>
+            <p className="text-base font-bold text-slate-900">{profile?.blood_group || t('Not set — contact a partner to record it')}</p>
           </div>
           <div className="space-y-1 rounded-3xl bg-slate-50 p-6">
-            <p className="text-slate-600">Contact mobile (private)</p>
-            <p className="text-base font-bold text-slate-900">{profile?.phone_number || 'Not provided'}</p>
+            <p className="text-slate-600">{t('Contact mobile (private)')}</p>
+            <p className="text-base font-bold text-slate-900">{profile?.phone_number || t('Not provided')}</p>
           </div>
 
           <div className="space-y-3 rounded-3xl border border-slate-200 bg-white p-6 sm:col-span-2">
             <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
               <div>
-                <p className="text-base font-bold text-slate-900">Donor availability</p>
+                <p className="text-base font-bold text-slate-900">{t('Donor availability')}</p>
                 <p className="mt-1 text-slate-600">
                   {isAvailable
-                    ? 'You appear in the pseudonymous donor directory (blood group and city only).'
-                    : 'You are hidden from the donor directory.'}
+                    ? t('You appear in the pseudonymous donor directory (blood group and city only).')
+                    : t('You are hidden from the donor directory.')}
                 </p>
               </div>
               <button
@@ -182,79 +191,79 @@ export default function ProfilePage() {
                 disabled={availabilitySaving || !profile?.blood_group}
                 className={`inline-flex shrink-0 items-center gap-2 rounded-lg px-5 py-2.5 text-xs font-bold transition disabled:opacity-60 ${isAvailable ? 'bg-emerald-700 text-white hover:bg-emerald-800' : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'}`}
               >
-                {availabilitySaving ? 'Saving…' : isAvailable ? 'Available — tap to hide' : 'Unavailable — tap to list me'}
+                {availabilitySaving ? t('Saving…') : isAvailable ? t('Available — tap to hide') : t('Unavailable — tap to list me')}
               </button>
             </div>
-            {!profile?.blood_group ? <p className="text-xs text-amber-800">A confirmed blood group is needed before you can be listed.</p> : null}
+            {!profile?.blood_group ? <p className="text-xs text-amber-800">{t('A confirmed blood group is needed before you can be listed.')}</p> : null}
           </div>
         </div>
 
         <form onSubmit={handleSave} className="mt-8 space-y-6 border-t border-slate-100 pt-6" noValidate>
           <fieldset className="space-y-4 rounded-3xl bg-slate-50 p-6" disabled={!editing || saving}>
-            <legend className="sr-only">Address and location</legend>
+            <legend className="sr-only">{t('Address and location')}</legend>
             <div className="flex items-center justify-between">
-              <p className="text-base font-bold text-slate-800" aria-hidden="true">Address and location</p>
+              <p className="text-base font-bold text-slate-800" aria-hidden="true">{t('Address and location')}</p>
               {editing && (
                 <button type="button" onClick={handleGPSDetect} disabled={locating} className="flex items-center gap-1.5 rounded-full bg-red-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-sm transition hover:bg-red-700 disabled:opacity-60">
-                  <MapPin size={12} aria-hidden="true" /> {locating ? 'Detecting…' : 'Detect my city'}
+                  <MapPin size={12} aria-hidden="true" /> {locating ? t('Detecting…') : t('Detect my city')}
                 </button>
               )}
             </div>
 
             <div className="grid gap-4 text-sm sm:grid-cols-3">
               <label className="block space-y-1 sm:col-span-3">
-                <span className="text-xs font-semibold text-slate-600">Address line 1 (private, optional)</span>
-                <input type="text" value={draft.addressLine1} maxLength={200} autoComplete="address-line1" onChange={(e) => setField('addressLine1', e.target.value)} placeholder="Street address, building, landmark" className={`${fieldClass} disabled:bg-transparent disabled:opacity-80`} />
+                <span className="text-xs font-semibold text-slate-600">{t('Address line 1 (private, optional)')}</span>
+                <input type="text" value={draft.addressLine1} maxLength={200} autoComplete="address-line1" onChange={(e) => setField('addressLine1', e.target.value)} placeholder={t('Street address, building, landmark')} className={`${fieldClass} disabled:bg-transparent disabled:opacity-80`} />
               </label>
 
               {editing ? (
                 <label className="block space-y-1">
-                  <span className="text-xs font-semibold text-slate-600">State</span>
+                  <span className="text-xs font-semibold text-slate-600">{t('State')}</span>
                   <select value={stateOptions.includes(draft.state) ? draft.state : ''} onChange={(e) => { const s = e.target.value; setManualCity(false); setDraft((c) => ({ ...c, state: s, city: '' })) }} className={fieldClass}>
-                    <option value="">{draft.state && !stateOptions.includes(draft.state) ? draft.state : 'Select state'}</option>
+                    <option value="">{draft.state && !stateOptions.includes(draft.state) ? draft.state : t('Select state')}</option>
                     {stateOptions.map((s) => <option key={s} value={s}>{s}</option>)}
                   </select>
                 </label>
               ) : (
-                <ReadOnly label="State" value={profile?.state} />
+                <ReadOnly label={t('State')} value={profile?.state} />
               )}
 
               {editing ? (
                 <div className="space-y-2">
                   <label className="block space-y-1">
-                    <span className="text-xs font-semibold text-slate-600">City</span>
+                    <span className="text-xs font-semibold text-slate-600">{t('City')}</span>
                     {districts ? (
                       <select value={typingCity ? 'Other' : draft.city} onChange={(e) => { const value = e.target.value; setManualCity(value === 'Other'); setField('city', value === 'Other' ? '' : value) }} className={fieldClass}>
-                        <option value="">Select city</option>
+                        <option value="">{t('Select city')}</option>
                         {districts.map((c) => <option key={c} value={c}>{c}</option>)}
-                        <option value="Other">Other / type manually</option>
+                        <option value="Other">{t('Other / type manually')}</option>
                       </select>
                     ) : (
-                      <input type="text" value={draft.city} maxLength={80} onChange={(e) => setField('city', e.target.value)} placeholder="Type your city" className={fieldClass} />
+                      <input type="text" value={draft.city} maxLength={80} onChange={(e) => setField('city', e.target.value)} placeholder={t('Type your city')} className={fieldClass} />
                     )}
                   </label>
                   {typingCity ? (
-                    <input type="text" aria-label="City name" value={draft.city} maxLength={80} onChange={(e) => setField('city', e.target.value)} placeholder="Type your city" className={fieldClass} />
+                    <input type="text" aria-label={t('City name')} value={draft.city} maxLength={80} onChange={(e) => setField('city', e.target.value)} placeholder={t('Type your city')} className={fieldClass} />
                   ) : null}
                 </div>
               ) : (
-                <ReadOnly label="City" value={profile?.city} />
+                <ReadOnly label={t('City')} value={profile?.city} />
               )}
 
               {editing ? (
                 <label className="block space-y-1">
-                  <span className="text-xs font-semibold text-slate-600">Country</span>
+                  <span className="text-xs font-semibold text-slate-600">{t('Country')}</span>
                   <input type="text" value={draft.country} maxLength={80} autoComplete="country-name" onChange={(e) => setField('country', e.target.value)} className={fieldClass} />
                 </label>
               ) : (
-                <ReadOnly label="Country" value={profile?.country} />
+                <ReadOnly label={t('Country')} value={profile?.country} />
               )}
             </div>
           </fieldset>
 
           <div>
-            <label htmlFor="profile-notes" className="block text-sm font-bold text-slate-700">Private notes for partner coordinators (optional)</label>
-            <p className="mt-1 text-xs text-slate-600">Visible only to you and the partner team. Do not include medical records.</p>
+            <label htmlFor="profile-notes" className="block text-sm font-bold text-slate-700">{t('Private notes for partner coordinators (optional)')}</label>
+            <p className="mt-1 text-xs text-slate-600">{t('Visible only to you and the partner team. Do not include medical records.')}</p>
             <textarea
               id="profile-notes"
               value={editing ? draft.bio : profile?.additional_info || ''}
@@ -262,7 +271,7 @@ export default function ProfilePage() {
               onChange={(event) => setField('bio', event.target.value)}
               rows="4"
               maxLength={1000}
-              placeholder="For example, the best days for you to donate."
+              placeholder={t('For example, the best days for you to donate.')}
               className="mt-3 w-full rounded-3xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-red-500 focus:ring-2 focus:ring-red-100 disabled:opacity-80"
             />
           </div>
@@ -270,10 +279,10 @@ export default function ProfilePage() {
           {editing && (
             <div className="flex flex-wrap gap-3">
               <button type="submit" disabled={saving} className="rounded-lg bg-red-600 px-6 py-3 text-xs font-bold text-white shadow-sm transition hover:bg-red-700 disabled:opacity-60">
-                {saving ? 'Saving…' : 'Save changes'}
+                {saving ? t('Saving…') : t('Save changes')}
               </button>
               <button type="button" disabled={saving} onClick={() => { setEditing(false); setDraft(draftFrom(profile)) }} className="rounded-lg border border-slate-200 bg-white px-6 py-3 text-xs font-bold text-slate-700 hover:bg-slate-50">
-                Cancel
+                {t('Cancel')}
               </button>
             </div>
           )}

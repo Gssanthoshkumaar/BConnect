@@ -28,6 +28,6 @@ export function titleFor(pathname) {
   return 'Page not found'
 }
 
-export function documentTitle(pathname) {
-  return `${titleFor(pathname)} · ${SITE_NAME}`
+export function documentTitle(pathname, translate = (text) => text) {
+  return `${translate(titleFor(pathname))} · ${SITE_NAME}`
 }

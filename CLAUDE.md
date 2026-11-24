@@ -20,6 +20,8 @@ npm run dev               # http://localhost:5173
 npm run check             # REQUIRED before any commit: lint, tests, DB tests, build
 npm run lint
 npm run test:run          # Vitest: unit, component (jsdom), axe accessibility
+npm run check:i18n        # every t('…') has Tamil; no unused Tamil entries
+npm run test:e2e          # Playwright on the production build, fake Supabase
 npm run test:db           # migrations on in-memory Postgres (PGlite) + RLS/RPC tests
 npm run test:all-in-one   # supabase_all_in_one.sql == migrations, + DB tests on it
 npm run verify:migrations # structural rules for every migration file
@@ -31,28 +33,38 @@ There is no TypeScript; ESLint is the static check.
 
 ## Architecture
 
-- `src/main.jsx` → `src/App.jsx`: AuthContext provider (session, profile,
-  requests, donors, notifications, dataStatus, realtimeStatus), Realtime
-  subscription, location modal, lazy routes. Only the profile is awaited
-  before first render; lists load in the background with per-list status.
+- `src/main.jsx` → `src/App.jsx`: LanguageProvider, AuthContext provider,
+  ErrorBoundary (the one class component: React needs a class to catch
+  render errors), two-step code gate, location modal. State lives in hooks:
+  `src/lib/useAppData.js` (session, profile, lists, Realtime, sign-out; only
+  the profile is awaited, nothing loads until a required 6-digit code is in)
+  and `src/lib/useLocationSetting.js`. Routes: `src/components/AppRoutes.jsx`.
 - `src/pages/` route components (one per route, lazy-loaded).
 - `src/components/` shared UI. `PageShell` = header, nav, emergency strip,
-  footer, mobile bottom nav. `AuthCard` + `AuthFields` + `GoogleButton` =
-  the sign-in/sign-up card. `DawnArt` paints the pointillist artwork on a
-  canvas in 8 ms slices (see `src/lib/dawnArt.js`).
+  footer, icon-only mobile bottom nav. `AuthCard` + `AuthFields` +
+  `GoogleButton` = the sign-in/sign-up card: pointillist artwork
+  (`src/assets/auth/`, AVIF/WebP 1x/2x, never downloaded on phones; variants
+  `login`, `register`, `recovery`) beside the form, on a soft neutral blend
+  (no blurred copy of the art). `scripts/generate_auth_art.py` regenerates
+  the art (Python, numpy + Pillow; dev only).
 - `src/lib/` pure logic and integrations:
   - `supabaseClient.js` (client + password-recovery flag), `auth.js` (context),
   - `pilotApi.js` (RPCs and coordinator updates), `pilotWorkflow.js` (status labels),
   - `utils.js` (blood compatibility, IST formatting, `locateCity`, `friendlyError`,
     `safeStorage`, `PROFILE_COLUMNS`), `validation.js`, `locationData.js`,
   - `authProviders.js` (asks Supabase if Google sign-in is on), `routeTitles.js`,
-    `staleBuild.js` (reload once onto a new deployment if a page chunk is gone).
+    `staleBuild.js` (reload once onto a new deployment if a page chunk is gone),
+  - `i18n.js` (`useT()`; English text is the key, Tamil in `src/data/i18n/ta/`,
+    loaded only when chosen), `accountApi.js` (data export, account deletion),
+    `mfa.js` (authenticator-app two-step), `captcha.js` (Cloudflare Turnstile).
 - `src/data/` static content (partner hospitals list, Tamil/English quotes).
-- `supabase/migrations/` the only schema source of truth (6 files, applied live).
+- `supabase/migrations/` the only schema source of truth (7 files; the 7th,
+  `20261124150000_privacy_rights_and_mfa.sql`, awaits the owner's approval to apply).
   `supabase/supabase_all_in_one.sql` is the same final schema in one file.
   `supabase/legacy-sql/` is superseded — never run or extend it.
 - `scripts/` DB test harness, migration verifier, all-in-one equivalence test,
-  live smoke test (rolled back).
+  translation checker, live smoke test (28 checks, rolled back).
+- `e2e/` Playwright tests and `fakeSupabase.js` (the fake backend they use).
 - `config/deployCheck.mjs` deployment checks shared by `vite.config.js` (on
   Vercel) and `scripts/verify-vercel.mjs`.
 - `brand/` original logo art and video (not shipped). `public/` holds only the
@@ -79,6 +91,17 @@ Routes: `/`, `/login`, `/register`, `/forgot-password`, `/reset-password`,
   `authenticated` for trigger functions).
 - Requests are created only via `create_pilot_request` (validation, 5/hour rate
   limit with advisory lock, idempotency key, consent in the same transaction).
+- Every coordinator check goes through `is_active_coordinator()`, which also
+  requires a two-step session (JWT `aal` = `aal2`). Never write a coordinator
+  policy or function without it.
+- Accounts with an authenticator app get nothing from a password-only session:
+  every user-data table has a restrictive `<table>_require_mfa` policy using
+  `session_meets_mfa()`. A new user-data table needs the same policy.
+- `export_my_data()` / `delete_my_account()` serve the DPDP Act rights; deletion
+  refuses while a request or match is in progress or the user is a coordinator.
+- CAPTCHA (Turnstile) is on only when `VITE_TURNSTILE_SITE_KEY` is set; set it
+  in Vercel before enabling CAPTCHA in Supabase Auth, or every sign-in fails.
+  The CSP allows `challenges.cloudflare.com` for scripts and frames only.
 - Workflow timestamps come from the database clock (`blood_requests_stamp_times`).
 - Redirects after login must stay same-origin (`safeRedirect`).
 - `vercel.json` CSP pins `connect-src` to the project's Supabase host; the
@@ -99,7 +122,8 @@ Routes: `/`, `/login`, `/register`, `/forgot-password`, `/reset-password`,
 
 ## Coding standards
 
-- React function components and hooks; no class components. Keep components
+- React function components and hooks; no class components (except
+  `ErrorBoundary`). Keep components
   that are exported from a file components-only (react-refresh lint rule);
   put helpers and constants in `src/lib/` or `src/data/`.
 - Tailwind utility classes. Design tokens live in `tailwind.config.js`:
@@ -107,6 +131,15 @@ Routes: `/`, `/login`, `/register`, `/forgot-password`, `/reset-password`,
   fonts `sans` (Inter), `serif` (Source Serif 4), `tamil`. Screens `short`
   (≤760px tall) and `tiny` (≤680px tall) tighten layouts for laptops/phones.
 - Never put the coral accent (`red-400`) behind small text — contrast.
+- Every user-visible string goes through `t()` from `useT()` — including
+  aria-labels, alt text and messages from `src/lib` (translate at render, not
+  when stored). Add the Tamil to the area's file in `src/data/i18n/ta/`; text
+  that reaches `t()` through a variable goes in that file's `INDIRECT` list.
+  Tamil should be reviewed by a native speaker before release.
+- Always English, by the owner's choice: log-in, sign-up, password and
+  two-step pages (wrapped in `<EnglishOnly>`), the header tagline and city
+  picker, and the footer (marked `lang="en"`). Keep Tamil text short: one
+  line for buttons, two or three for intros.
 - Dates and deadlines are India time: use `formatDateTime`, `todayInIndia`,
   `buildRequiredAt` (all IST), never raw `toLocaleString()`.
 - Show errors with `friendlyError()`; never surface raw database errors.
@@ -123,6 +156,8 @@ Routes: `/`, `/login`, `/register`, `/forgot-password`, `/reset-password`,
 
 ## Testing expectations
 
+- Browser tests (`e2e/`) use `e2e/fakeSupabase.js`: the build points at a fake
+  project URL and every call is answered locally — never the live project.
 - Every bug fix gets a regression test; every new page gets an axe case in
   `src/test/a11y.test.jsx` (render signed out if the page redirects signed-in users,
   and do not use the `/login` route there — it is a placeholder in the helper).

@@ -70,7 +70,9 @@ procedure. If the two ever disagree, the stricter rule wins.
 | Accessibility | axe-core | `src/test/a11y.test.jsx` | Every page (signed out where needed) |
 | Database | PGlite | `scripts/test-db.mjs` | Allowed **and** denied cases as real users |
 | Schema parity | PGlite | `scripts/test-all-in-one.mjs` | Single file == migrations, re-runnable |
-| Live (read-only) | SQL editor | `scripts/live-smoke-test.sql` | Ends in ROLLBACK; 24 checks |
+| Translations | Node | `scripts/check-translations.mjs` | Every `t('…')` has Tamil; nothing unused |
+| Browser (end to end) | Playwright | `e2e/*.spec.js` | Real flows on the production build at 1280×610 and 375×667, fake Supabase |
+| Live (read-only) | SQL editor | `scripts/live-smoke-test.sql` | Ends in ROLLBACK; 28 checks |
 
 Rules for tests:
 - Mock `../lib/supabaseClient.js` and `../lib/authProviders.js`; tests must
@@ -96,10 +98,17 @@ Rules for tests:
 - Styling: Tailwind tokens from `tailwind.config.js`; `short:`/`tiny:` for
   short windows; keep text contrast ≥ 4.5:1 (no coral `red-400` text).
 - Performance: lazy routes, no blocking work over ~50 ms on the main thread
-  (see the sliced canvas painting in `DawnArt`), self-hosted fonts, no large
-  images in `public/`.
+  self-hosted fonts, no large images in `public/`; images live in
+  `src/assets/` (fingerprinted), with phone-sized fallbacks.
+- Phones vs laptops: mobile-only tweaks use the default (unprefixed) classes
+  and restore the laptop look with `sm:`/`md:` — never change the laptop
+  layout when the owner asks for a phone fix.
 - Errors to users go through `friendlyError`; log real failures with
   `console.warn`/`console.error` only.
+- Text: every visible string through `t()` (`useT()` from `src/lib/i18n.js`),
+  with its Tamil in `src/data/i18n/ta/`; run `npm run check:i18n`.
+- Coordinator access in SQL always uses `public.is_active_coordinator(org)`,
+  which requires a two-step (`aal2`) session.
 
 ## 6. Git and release procedure
 
@@ -107,7 +116,7 @@ Rules for tests:
 2. Before committing: `git status` — no `.env`, `dist/`, `node_modules/`,
    `.claude/settings.local.json`, logs or scratch files. Scan the diff for
    keys (`eyJ…` JWTs, `sk_`, `service_role`, passwords).
-3. `npm run check` must pass.
+3. `npm run check` must pass, and `npm run test:e2e` for anything a user sees.
 4. Commit messages: imperative summary line, then a short body explaining why.
 5. Push without `--force`; never rewrite published history; keep other
    branches (e.g. `codex/bconnect-production-foundation`) untouched.
@@ -125,3 +134,12 @@ Rules for tests:
 - No verified partner exists yet; the request form intentionally stays
   disabled with a notice.
 - `brand/` holds original artwork (not shipped); `public/` must stay small.
+- Migration 7 (`20261124150000_privacy_rights_and_mfa.sql`: data export,
+  account deletion, two-step enforcement) is in the repo but not yet applied
+  to the live project; it needs the owner's approval. Until then, Download
+  and Delete in Settings return an error on the live site.
+- The GitHub repo is linked to the owner's Vercel project (Hobby plan), which
+  only deploys commits by its own members; see `docs/DEPLOY-VERCEL.md`.
+- The owner decides the language rules: sign-in pages, the header tagline and
+  city picker, the footer and the home badge stay English; everything else
+  follows the English/தமிழ் switch.

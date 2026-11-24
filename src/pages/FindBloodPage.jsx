@@ -1,6 +1,7 @@
 import { useContext, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { AuthContext } from '../lib/auth.js'
+import { useT } from '../lib/i18n.js'
 import { BLOOD_GROUPS, compatibleDonorGroups, isValidBloodGroup } from '../lib/utils'
 import { MapPin, RefreshCw, ShieldCheck } from 'lucide-react'
 
@@ -12,6 +13,7 @@ const PAGE_SIZE = 60
 export default function FindBloodPage() {
   const { donors, dataStatus, refreshData, locationInfo } = useContext(AuthContext)
   const [searchParams, setSearchParams] = useSearchParams()
+  const t = useT()
 
   const groupParam = searchParams.get('group')
   const patientGroup = isValidBloodGroup(groupParam) ? groupParam : ''
@@ -77,16 +79,16 @@ export default function FindBloodPage() {
   return (
     <div className="space-y-6">
       <section>
-        <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">Find blood</h1>
+        <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">{t('Find blood')}</h1>
         <p className="mt-1 max-w-2xl text-sm text-slate-600">
-          Choose the patient&apos;s blood group to see compatible donors. Donors are listed only if they chose to be, and their contact details stay private until a hospital approves a match.
+          {t("Choose the patient's blood group to see compatible donors. Donors are listed only if they chose to be, and their contact details stay private until a hospital approves a match.")}
         </p>
       </section>
 
-      <section aria-label="Search" className="rounded-2xl border border-slate-200 bg-white p-4 shadow-card sm:p-6">
+      <section aria-label={t('Search')} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-card sm:p-6">
         <fieldset>
-          <legend className="text-sm font-semibold text-slate-900">Patient&apos;s blood group</legend>
-          <div className="mt-2 grid grid-cols-5 gap-2 sm:grid-cols-9" role="radiogroup" aria-label="Patient's blood group">
+          <legend className="text-sm font-semibold text-slate-900">{t("Patient's blood group")}</legend>
+          <div className="mt-2 grid grid-cols-5 gap-2 sm:grid-cols-9" role="radiogroup" aria-label={t("Patient's blood group")}>
             {['', ...BLOOD_GROUPS].map((group) => {
               const selected = patientGroup === group
               const count = group ? canHelpCount[group] : inScope.length
@@ -101,11 +103,11 @@ export default function FindBloodPage() {
                     ? 'border-red-600 bg-red-600 text-white'
                     : 'border-slate-300 bg-white text-slate-800 hover:border-red-400'}`}
                 >
-                  <span className="text-sm font-bold sm:text-base">{group || 'Any'}</span>
+                  <span className="text-sm font-bold sm:text-base">{group || (t('Any') === 'Any' ? 'Any' : <><span lang="en" className="sm:hidden">Any</span><span className="hidden sm:inline">{t('Any')}</span></>)}</span>
                   {!status.loading && !status.error ? (
                     <span className={`text-[11px] leading-tight ${selected ? 'text-white' : 'text-slate-600'}`}>
                       {count}
-                      <span className="sr-only sm:not-sr-only">{group ? ' can help' : ` donor${count === 1 ? '' : 's'}`}</span>
+                      <span className="sr-only sm:not-sr-only">{' '}{group ? t('can help') : count === 1 ? t('donor') : t('donors')}</span>
                     </span>
                   ) : null}
                 </button>
@@ -113,20 +115,20 @@ export default function FindBloodPage() {
             })}
           </div>
           <p className="mt-2 min-h-[1.25rem] text-xs text-slate-600" aria-live="polite">
-            {compatibleGroups ? <>{/^[AO]/.test(patientGroup) ? 'An' : 'A'} {patientGroup} patient can receive from <strong className="text-slate-800">{compatibleGroups.join(', ')}</strong></> : null}
+            {compatibleGroups ? <>{/^[AO]/.test(patientGroup) ? t('An {group} patient can receive from', { group: patientGroup }) : t('A {group} patient can receive from', { group: patientGroup })} <strong className="text-slate-800">{compatibleGroups.join(', ')}</strong></> : null}
           </p>
         </fieldset>
 
         <div className="mt-2 flex flex-col gap-3 sm:flex-row sm:items-center">
           <label className="relative flex-1">
-            <span className="sr-only">City</span>
+            <span className="sr-only">{t('City')}</span>
             <MapPin size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" aria-hidden="true" />
             <input
               type="text"
               value={cityFilter}
               maxLength={80}
               onChange={(e) => setParams({ city: e.target.value })}
-              placeholder="Any city"
+              placeholder={t('Any city')}
               className="h-11 w-full rounded-lg border border-slate-300 bg-white pl-10 pr-3 text-sm text-slate-900 outline-none placeholder:text-slate-500 focus:border-red-500 focus:ring-2 focus:ring-red-100"
             />
           </label>
@@ -137,36 +139,40 @@ export default function FindBloodPage() {
               onChange={(e) => setParams({ verified: e.target.checked ? '1' : '' })}
               className="h-4 w-4 rounded border-slate-300 text-red-600 focus:ring-red-500"
             />
-            Partner-reviewed only
+            {t('Partner-reviewed only')}
           </label>
         </div>
         {(locationInfo?.city && cityFilter.toLowerCase() !== locationInfo.city.toLowerCase()) || hasFilters ? (
           <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">
             {locationInfo?.city && cityFilter.toLowerCase() !== locationInfo.city.toLowerCase() ? (
-              <button type="button" onClick={() => setParams({ city: locationInfo.city })} className="font-medium text-red-700 hover:underline">Use my city ({locationInfo.city})</button>
+              <button type="button" onClick={() => setParams({ city: locationInfo.city })} className="font-medium text-red-700 hover:underline">{t('Use my city ({city})', { city: locationInfo.city })}</button>
             ) : null}
-            {hasFilters ? <button type="button" onClick={resetFilters} className="font-medium text-slate-700 hover:underline">Clear all filters</button> : null}
+            {hasFilters ? <button type="button" onClick={resetFilters} className="font-medium text-slate-700 hover:underline">{t('Clear all filters')}</button> : null}
           </div>
         ) : null}
       </section>
 
       {status.error ? (
         <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-6 text-sm text-red-800">
-          <p className="font-semibold">{status.error}</p>
-          <p className="mt-1">This does not mean there are no donors. Check your connection and retry.</p>
+          <p className="font-semibold">{t(status.error)}</p>
+          <p className="mt-1">{t('This does not mean there are no donors. Check your connection and retry.')}</p>
           <button type="button" onClick={() => refreshData()} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700">
-            <RefreshCw size={14} aria-hidden="true" /> Retry
+            <RefreshCw size={14} aria-hidden="true" /> {t('Retry')}
           </button>
         </div>
       ) : status.loading ? (
-        <p role="status" className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600">Loading the donor directory…</p>
+        <p role="status" className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600">{t('Loading the donor directory…')}</p>
       ) : (
         <>
 
           <section aria-labelledby="results-heading" className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 id="results-heading" className="text-base font-bold text-slate-900" aria-live="polite">
-                {patientGroup ? `Donors who can give to ${/^[AO]/.test(patientGroup) ? 'an' : 'a'} ${patientGroup} patient` : 'All available donors'}
+                {patientGroup
+                  ? (/^[AO]/.test(patientGroup)
+                    ? t('Donors who can give to an {group} patient', { group: patientGroup })
+                    : t('Donors who can give to a {group} patient', { group: patientGroup }))
+                  : t('All available donors')}
                 <span className="ml-2 font-normal text-slate-600">({results.length})</span>
               </h2>
             </div>
@@ -182,18 +188,18 @@ export default function FindBloodPage() {
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5">
                           <h3 className="truncate text-base font-semibold text-slate-900">{donor.name}</h3>
-                          {donor.verified ? <ShieldCheck size={16} className="shrink-0 text-emerald-700" aria-label="Partner reviewed" /> : null}
+                          {donor.verified ? <ShieldCheck size={16} className="shrink-0 text-emerald-700" aria-label={t('Partner reviewed')} /> : null}
                         </div>
-                        <p className="text-sm text-slate-600">{donor.blood_group} · {donor.city || 'City not shared'}</p>
+                        <p className="text-sm text-slate-600">{donor.blood_group} · {donor.city || t('City not shared')}</p>
                       </div>
-                      <span className="rounded-md bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-800">Available</span>
+                      <span className="rounded-md bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-800">{t('Available')}</span>
                     </div>
                     <div className="flex gap-2">
                       <Link to={`/donor/${donor.id}`} className="flex-1 rounded-lg border border-slate-300 px-3 py-2.5 text-center text-sm font-semibold text-slate-800 transition hover:bg-slate-50">
-                        View entry
+                        {t('View entry')}
                       </Link>
                       <Link to="/request-blood" className="flex-1 rounded-lg bg-red-600 px-3 py-2.5 text-center text-sm font-semibold text-white transition hover:bg-red-700">
-                        Request blood
+                        {t('Request blood')}
                       </Link>
                     </div>
                   </li>
@@ -203,23 +209,23 @@ export default function FindBloodPage() {
             {results.length > visibleCount ? (
               <div className="flex justify-center">
                 <button type="button" onClick={() => setShown({ key: filterKey, count: visibleCount + PAGE_SIZE })} className="rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50">
-                  Show more ({results.length - visibleCount} left)
+                  {t('Show more ({count} left)', { count: results.length - visibleCount })}
                 </button>
               </div>
             ) : null}
             {results.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center">
-                <p className="text-sm font-semibold text-slate-900">No available donors match these filters.</p>
-                <p className="mt-1 text-sm text-slate-600">Try another city or clear the filters. For urgent needs, send a request so the hospital can search its own registry.</p>
+                <p className="text-sm font-semibold text-slate-900">{t('No available donors match these filters.')}</p>
+                <p className="mt-1 text-sm text-slate-600">{t('Try another city or clear the filters. For urgent needs, send a request so the hospital can search its own registry.')}</p>
                 <div className="mt-4 flex flex-wrap justify-center gap-2">
                   {hasFilters ? (
-                    <button type="button" onClick={resetFilters} className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50">Clear filters</button>
+                    <button type="button" onClick={resetFilters} className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50">{t('Clear filters')}</button>
                   ) : null}
-                  <Link to="/request-blood" className="rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700">Request blood</Link>
+                  <Link to="/request-blood" className="rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700">{t('Request blood')}</Link>
                 </div>
               </div>
             ) : null}
-            <p className="text-xs text-slate-600">Donation suitability is always confirmed by the hospital or blood bank, not by this directory.</p>
+            <p className="text-xs text-slate-600">{t('Donation suitability is always confirmed by the hospital or blood bank, not by this directory.')}</p>
           </section>
         </>
       )}

@@ -2,13 +2,13 @@
 -- B Connect — complete database schema in one file
 -- =============================================================================
 --
--- The final state of all six files in supabase/migrations/ (2026-08-14 to
+-- The final state of all seven files in supabase/migrations/ (2026-08-14 to
 -- 2026-11-24), written as one script that can be pasted into the Supabase SQL
 -- Editor and run as a whole.
 --
 -- What it creates
---   14 tables with constraints, foreign keys and indexes; 12 functions;
---   8 triggers; row-level security on every table with 21 policies; column-
+--   14 tables with constraints, foreign keys and indexes; 16 functions;
+--   8 triggers; row-level security on every table with 32 policies; column-
 --   level grants for the `authenticated` role (nothing for `anon`); Realtime
 --   for notifications.
 --
@@ -568,7 +568,7 @@ end;
 $$;
 
 -- Request lifecycle guard: new requests start as DRAFT; only an active
--- coordinator (or the service role) may change one; MATCHED and later need a
+-- coordinator with two-step verification (or the service role) may change one; MATCHED and later need a
 -- current partner eligibility review and an approved match.
 create or replace function public.enforce_blood_request_transition() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
 declare is_coordinator boolean;
@@ -577,8 +577,8 @@ begin
     if new.status <> 'DRAFT' then raise exception 'New pilot requests must start as DRAFT'; end if;
     return new;
   end if;
-  select auth.role() = 'service_role' or exists (select 1 from public.coordinator_memberships membership where membership.organization_id = old.partner_organization_id and membership.user_id = auth.uid() and membership.status = 'ACTIVE') into is_coordinator;
-  if not is_coordinator then raise exception 'Only an active coordinator can change a pilot request'; end if;
+  select auth.role() = 'service_role' or public.is_active_coordinator(old.partner_organization_id) into is_coordinator;
+  if not is_coordinator then raise exception 'Only an active coordinator with two-step verification can change a pilot request'; end if;
   if old.status in ('FULFILLED','CANCELLED') then raise exception 'Final pilot request states cannot be changed'; end if;
   if new.status is distinct from old.status then
     if old.status = 'DRAFT' and new.status not in ('REVIEWED','CANCELLED') then raise exception 'Invalid DRAFT transition'; end if;
@@ -653,6 +653,140 @@ begin
 end;
 $$;
 
+-- True unless the account has a verified authenticator app and this session
+-- has not entered its code yet. Used by a restrictive policy on every
+-- user-data table and by the export and delete functions.
+create or replace function public.session_meets_mfa()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select coalesce((select auth.jwt() ->> 'aal'), '') = 'aal2'
+    or not exists (
+      select 1 from auth.mfa_factors factor
+      where factor.user_id = (select auth.uid()) and factor.status = 'verified'
+    );
+$$;
+
+-- Every coordinator check: an ACTIVE membership of the partner AND a session
+-- that passed two-step verification (JWT claim aal = aal2).
+create or replace function public.is_active_coordinator(p_organization_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select coalesce((select auth.jwt() ->> 'aal'), '') = 'aal2'
+    and exists (
+      select 1 from public.coordinator_memberships membership
+      where membership.organization_id = p_organization_id
+        and membership.user_id = (select auth.uid())
+        and membership.status = 'ACTIVE'
+    );
+$$;
+
+-- Everything the database holds about the signed-in user, as one JSON
+-- document (DPDP Act 2023). Only the user's own phone from contact releases.
+create or replace function public.export_my_data()
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  uid uuid := auth.uid();
+begin
+  if uid is null then
+    raise exception 'Sign in to download your data' using errcode = '42501';
+  end if;
+  if not public.session_meets_mfa() then
+    raise exception 'Enter your two-step verification code first' using errcode = '42501';
+  end if;
+  return jsonb_build_object(
+    'exported_at', now(),
+    'format', 'b-connect-export-v1',
+    'profile', (select to_jsonb(p) - 'is_admin' from public.profiles p where p.id = uid),
+    'blood_requests', coalesce((
+      select jsonb_agg(to_jsonb(r) - 'idempotency_key' order by r.created_at)
+      from public.blood_requests r where r.requester_id = uid), '[]'::jsonb),
+    'request_consents', coalesce((
+      select jsonb_agg(jsonb_build_object('consent_version', c.consent_version, 'accepted_at', c.accepted_at) order by c.accepted_at)
+      from public.request_consents c where c.requester_id = uid), '[]'::jsonb),
+    'notifications', coalesce((
+      select jsonb_agg(jsonb_build_object('title', n.title, 'body', n.body, 'status', n.status, 'created_at', n.created_at) order by n.created_at)
+      from public.notifications n where n.user_id = uid), '[]'::jsonb),
+    'donation_history', coalesce((
+      select jsonb_agg(to_jsonb(d) - 'donor_id' order by d.donation_date)
+      from public.donation_history d where d.donor_id = uid), '[]'::jsonb),
+    'donation_requests', coalesce((
+      select jsonb_agg(jsonb_build_object('role', case when q.requester_id = uid then 'requester' else 'donor' end,
+        'blood_group', q.blood_group, 'hospital_name', q.hospital_name, 'units', q.units, 'status', q.status, 'created_at', q.created_at) order by q.created_at)
+      from public.donation_requests q where q.requester_id = uid or q.donor_id = uid), '[]'::jsonb),
+    'partner_applications', coalesce((
+      select jsonb_agg(jsonb_build_object('legal_name', a.legal_name, 'public_name', a.public_name, 'city', a.city,
+        'registration_reference', a.registration_reference, 'review_status', a.review_status, 'submitted_at', a.submitted_at) order by a.submitted_at)
+      from public.organization_applications a where a.applicant_id = uid), '[]'::jsonb),
+    'coordinator_roles', coalesce((
+      select jsonb_agg(jsonb_build_object('organization', o.display_name, 'role', m.role, 'status', m.status, 'granted_at', m.granted_at))
+      from public.coordinator_memberships m join public.pilot_organizations o on o.id = m.organization_id
+      where m.user_id = uid), '[]'::jsonb),
+    'donor_eligibility', coalesce((
+      select jsonb_agg(jsonb_build_object('organization', o.display_name, 'status', e.status, 'reviewed_at', e.reviewed_at, 'expires_at', e.expires_at))
+      from public.donor_eligibility_reviews e join public.pilot_organizations o on o.id = e.organization_id
+      where e.donor_id = uid), '[]'::jsonb),
+    -- Only the user's own number: the other party's phone is their data.
+    'contact_releases', coalesce((
+      select jsonb_agg(jsonb_build_object('blood_request_id', x.blood_request_id,
+        'role', case when x.requester_id = uid then 'requester' else 'donor' end,
+        'your_phone_shared', case when x.requester_id = uid then x.requester_phone else x.donor_phone end,
+        'approved_at', x.approved_at, 'expires_at', x.expires_at))
+      from public.contact_releases x where x.requester_id = uid or x.donor_id = uid), '[]'::jsonb)
+  );
+end;
+$$;
+
+-- Erases the signed-in user and their data. Refuses while patient care
+-- depends on the account (active coordinator, request in progress, current match).
+create or replace function public.delete_my_account()
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  uid uuid := auth.uid();
+begin
+  if uid is null then
+    raise exception 'Sign in to delete your account' using errcode = '42501';
+  end if;
+  if not public.session_meets_mfa() then
+    raise exception 'Enter your two-step verification code first' using errcode = '42501';
+  end if;
+  if exists (select 1 from public.coordinator_memberships where user_id = uid and status = 'ACTIVE') then
+    raise exception 'You are an active partner coordinator. Ask your partner to remove your coordinator access first.';
+  end if;
+  if exists (select 1 from public.blood_requests where requester_id = uid and status in ('DRAFT', 'OPEN', 'REVIEWED', 'MATCHED', 'CONFIRMED')) then
+    raise exception 'You have a blood request in progress. Ask the partner coordinator to close it, then delete your account.';
+  end if;
+  if exists (select 1 from public.blood_requests where assigned_donor_id = uid and status in ('MATCHED', 'CONFIRMED')) then
+    raise exception 'You are the matched donor for a request in progress. Ask the partner coordinator to release you first.';
+  end if;
+  begin
+    -- Requests first: they reference the consents, which are removed next.
+    delete from public.blood_requests where requester_id = uid;
+    delete from public.request_consents where requester_id = uid;
+    -- Removes the sign-in identity; profiles and the rest follow by cascade.
+    delete from auth.users where id = uid;
+  exception when foreign_key_violation then
+    raise exception 'A partner keeps a donation record linked to your account. Contact the partner to close it, then try again.';
+  end;
+end;
+$$;
+
 -- Read-only check for the coordinator screen: does this request have its
 -- protected approvals? Returns false for anyone who is not its coordinator.
 create or replace function public.coordinator_match_ready(p_request_id uuid)
@@ -669,12 +803,7 @@ begin
   if not found then
     return false;
   end if;
-  if not exists (
-    select 1 from public.coordinator_memberships membership
-    where membership.organization_id = target.partner_organization_id
-      and membership.user_id = auth.uid()
-      and membership.status = 'ACTIVE'
-  ) then
+  if not public.is_active_coordinator(target.partner_organization_id) then
     return false;
   end if;
   return target.assigned_donor_id is not null and exists (
@@ -712,7 +841,7 @@ begin
 end;
 $$;
 
--- Function privileges: trigger functions are never callable directly; the two
+-- Function privileges: trigger functions are never callable directly; the
 -- RPCs are callable by signed-in users only.
 revoke all on function public.sync_donor_directory_from_profile() from public, anon, authenticated;
 revoke all on function public.bind_profile_email_to_identity() from public, anon, authenticated;
@@ -727,6 +856,14 @@ revoke all on function public.create_pilot_request(uuid, text, text, integer, te
 grant execute on function public.create_pilot_request(uuid, text, text, integer, text, text, timestamptz, text, text, text, uuid) to authenticated;
 revoke all on function public.coordinator_match_ready(uuid) from public, anon;
 grant execute on function public.coordinator_match_ready(uuid) to authenticated;
+revoke all on function public.is_active_coordinator(uuid) from public, anon;
+grant execute on function public.is_active_coordinator(uuid) to authenticated;
+revoke all on function public.export_my_data() from public, anon;
+grant execute on function public.export_my_data() to authenticated;
+revoke all on function public.delete_my_account() from public, anon;
+grant execute on function public.delete_my_account() to authenticated;
+revoke all on function public.session_meets_mfa() from public, anon;
+grant execute on function public.session_meets_mfa() to authenticated;
 
 -- -----------------------------------------------------------------------------
 -- 5. Triggers
@@ -884,9 +1021,10 @@ select pg_temp.bconnect_policy('profiles', 'profiles_update_self', 'update', $p$
 select pg_temp.bconnect_policy('donor_directory', 'donor_directory_read_available', 'select',
   $p$availability = 'Available' or user_id = (select auth.uid())$p$);
 
--- blood_requests: the requester and the partner's active coordinators.
+-- blood_requests: the requester and the partner's active coordinators
+-- (who must have signed in with two-step verification).
 select pg_temp.bconnect_policy('blood_requests', 'blood_requests_read_requester_or_coordinator', 'select', $p$
-  requester_id = (select auth.uid()) or exists (select 1 from public.coordinator_memberships membership where membership.organization_id = blood_requests.partner_organization_id and membership.user_id = (select auth.uid()) and membership.status = 'ACTIVE')
+  requester_id = (select auth.uid()) or public.is_active_coordinator(partner_organization_id)
 $p$);
 -- Kept as a second line of defence; there is no browser insert grant.
 select pg_temp.bconnect_policy('blood_requests', 'blood_requests_create_draft_with_consent', 'insert', null, $p$
@@ -895,9 +1033,9 @@ select pg_temp.bconnect_policy('blood_requests', 'blood_requests_create_draft_wi
   and exists (select 1 from public.request_consents consent where consent.id = consent_id and consent.requester_id = (select auth.uid()) and consent.consent_version = 'pilot-v1')
 $p$);
 select pg_temp.bconnect_policy('blood_requests', 'blood_requests_update_active_coordinator', 'update', $p$
-  exists (select 1 from public.coordinator_memberships membership where membership.organization_id = blood_requests.partner_organization_id and membership.user_id = (select auth.uid()) and membership.status = 'ACTIVE')
+  public.is_active_coordinator(partner_organization_id)
 $p$, $p$
-  exists (select 1 from public.coordinator_memberships membership where membership.organization_id = blood_requests.partner_organization_id and membership.user_id = (select auth.uid()) and membership.status = 'ACTIVE')
+  public.is_active_coordinator(partner_organization_id)
 $p$);
 
 -- notifications: own alerts only; may update (mark read) own alerts.
@@ -932,8 +1070,26 @@ select pg_temp.bconnect_policy('contact_releases', 'contact_releases_read_partic
 $p$);
 select pg_temp.bconnect_policy('request_audit_log', 'audit_log_read_requester_or_coordinator', 'select', $p$
   exists (select 1 from public.blood_requests request where request.id = blood_request_id and request.requester_id = (select auth.uid()))
-  or exists (select 1 from public.coordinator_memberships membership where membership.organization_id = request_audit_log.organization_id and membership.user_id = (select auth.uid()) and membership.status = 'ACTIVE')
+  or public.is_active_coordinator(organization_id)
 $p$);
+-- Accounts with an authenticator app: a password-only session can do nothing.
+-- Restrictive policies are ANDed with the ones above; created once, never dropped.
+do $$
+declare
+  t text;
+begin
+  foreach t in array array[
+    'profiles', 'donor_directory', 'blood_requests', 'notifications', 'donation_history',
+    'donation_requests', 'organization_applications', 'coordinator_memberships',
+    'request_consents', 'contact_releases', 'request_audit_log'
+  ] loop
+    if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = t and policyname = t || '_require_mfa') then
+      execute format('create policy %I on public.%I as restrictive for all to authenticated using (public.session_meets_mfa()) with check (public.session_meets_mfa())', t || '_require_mfa', t);
+    end if;
+  end loop;
+end;
+$$;
+
 -- donor_eligibility_reviews and match_approvals: RLS on, no policies, so the
 -- browser cannot read or write them (the Security Advisor lists this as info).
 
@@ -957,7 +1113,7 @@ commit;
 
 -- -----------------------------------------------------------------------------
 -- Summary (read-only). Expected on a correct install:
---   tables 14, rls_enabled 14, policies 21, functions 12, triggers 8,
+--   tables 14, rls_enabled 14, policies 32, functions 16, triggers 8,
 --   realtime_notifications true, anon_table_grants 0, unexpected_policies none
 -- -----------------------------------------------------------------------------
 
@@ -976,7 +1132,18 @@ with bc_tables(name) as (
          ('organization_applications_read_own'), ('organization_applications_create_own'),
          ('coordinator_memberships_read_own'), ('request_consents_read_own'),
          ('request_consents_create_own'), ('contact_releases_read_participants'),
-         ('audit_log_read_requester_or_coordinator')
+         ('audit_log_read_requester_or_coordinator'),
+         ('profiles_require_mfa'),
+         ('donor_directory_require_mfa'),
+         ('blood_requests_require_mfa'),
+         ('notifications_require_mfa'),
+         ('donation_history_require_mfa'),
+         ('donation_requests_require_mfa'),
+         ('organization_applications_require_mfa'),
+         ('coordinator_memberships_require_mfa'),
+         ('request_consents_require_mfa'),
+         ('contact_releases_require_mfa'),
+         ('request_audit_log_require_mfa')
 )
 select
   (select count(*) from pg_tables t join bc_tables b on b.name = t.tablename where t.schemaname = 'public') as tables,
@@ -986,7 +1153,8 @@ select
      'is_valid_blood_group', 'sync_donor_directory_from_profile', 'bind_profile_email_to_identity',
      'reset_verification_on_identity_change', 'handle_new_user', 'create_pilot_request',
      'enforce_blood_request_transition', 'audit_blood_request_change', 'enforce_request_rate_limit',
-     'stamp_blood_request_times', 'coordinator_match_ready', 'limit_pending_organization_applications')) as functions,
+     'stamp_blood_request_times', 'coordinator_match_ready', 'limit_pending_organization_applications',
+     'is_active_coordinator', 'export_my_data', 'delete_my_account', 'session_meets_mfa')) as functions,
   (select count(*) from pg_trigger where not tgisinternal and tgname in (
      'profiles_bind_email', 'profiles_reset_verification', 'profiles_sync_donor_directory',
      'blood_request_transition_guard', 'blood_requests_rate_limit', 'blood_requests_stamp_times',
