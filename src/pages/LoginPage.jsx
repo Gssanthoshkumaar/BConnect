@@ -12,11 +12,7 @@ import CaptchaField from '../components/CaptchaField'
 import { CAPTCHA_MISSING, captchaEnabled, withCaptcha } from '../lib/captcha'
 import { ArrowLeft, Eye, EyeOff } from 'lucide-react'
 import { useT } from '../lib/i18n.js'
-
-function safeRedirect(target) {
-  // Only allow same-site relative paths, never "//host" or absolute URLs.
-  return typeof target === 'string' && target.startsWith('/') && !target.startsWith('//') ? target : '/dashboard'
-}
+import { safeRedirect } from '../lib/safeRedirect.js'
 
 export default function LoginPage() {
   const { setProfile, syncSession, session } = useContext(AuthContext)

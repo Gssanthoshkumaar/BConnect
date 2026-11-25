@@ -19,6 +19,7 @@ import LocationPermissionModal from '../components/LocationPermissionModal.jsx'
 import TwoStepPrompt from '../components/TwoStepPrompt.jsx'
 import RequestDonorDialog from '../components/RequestDonorDialog.jsx'
 import DashboardPage from '../pages/DashboardPage.jsx'
+import CompleteProfilePage from '../pages/CompleteProfilePage.jsx'
 import { makeAuth, renderWithAuth } from './renderWithAuth.jsx'
 
 vi.mock('../lib/supabaseClient.js', () => ({ isSupabaseConfigured: false, supabase: {} }))
@@ -91,6 +92,13 @@ describe('accessibility (axe-core)', () => {
     const { container } = renderWithAuth(<PageShell><RequestBloodPage /></PageShell>, { auth: makeAuth({ donors, notifications }), route: '/request-blood' })
     act(() => container.querySelector('input[type="radio"][value="O-"]').click())
     expect(await screen.findByRole('checkbox', { name: /Donor 1a2b/ })).toBeTruthy()
+    expect(await violations(container)).toEqual([])
+  })
+
+  it('complete-your-profile page has no detectable violations', async () => {
+    const googleProfile = { id: 'user-1', email: 'asha@gmail.com', full_name: 'Asha K', blood_group: null, phone_number: '', date_of_birth: null, city: '', country: 'India' }
+    const { container } = renderWithAuth(<CompleteProfilePage />, { auth: makeAuth({ profile: googleProfile }), route: '/complete-profile' })
+    expect(container.querySelector('h1')?.textContent).toBe('Complete your profile')
     expect(await violations(container)).toEqual([])
   })
 

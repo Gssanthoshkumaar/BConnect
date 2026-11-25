@@ -135,7 +135,12 @@ export default {
   'Phone': 'தொலைபேசி',
   'Email': 'மின்னஞ்சல்',
   'List me as an available donor.': 'என்னைக் கிடைக்கும் கொடையாளராகப் பட்டியலிடுங்கள்.',
-  'Signed-in members see only a pseudonymous entry with your blood group and city. You can change this any time.': 'உள்நுழைந்த உறுப்பினர்கள், உங்கள் பெயர் இல்லாமல் இரத்த வகையும் நகரமும் மட்டும் கொண்ட பதிவையே பார்ப்பார்கள். இதை எப்போது வேண்டுமானாலும் மாற்றலாம்.',
+  'Signed-in members see your name, blood group and city. You can change this any time.': "உள்நுழைந்த உறுப்பினர்கள் உங்கள் பெயர், இரத்த வகை, நகரத்தைப் பார்ப்பார்கள். இதை எப்போது வேண்டுமானாலும் மாற்றலாம்.",
+  'Complete your profile': "உங்கள் சுயவிவரத்தை நிறைவு செய்யுங்கள்",
+  'You signed in with Google. Add these details once, the same ones every donor gives, to start using B Connect.': "நீங்கள் Google மூலம் உள்நுழைந்தீர்கள். B Connect-ஐப் பயன்படுத்தத் தொடங்க, ஒவ்வொரு கொடையாளரும் தரும் இந்த விவரங்களை ஒருமுறை சேர்க்கவும்.",
+  'Phone with country code, e.g. +91 98765 43210. Kept private until a donor accepts.': "நாட்டுக் குறியீட்டுடன் தொலைபேசி எண், எ.கா. +91 98765 43210. கொடையாளர் ஏற்கும் வரை தனிப்பட்டதாக வைக்கப்படும்.",
+  'Save and continue': "சேமித்துத் தொடரவும்",
+  'Your details were not saved. {reason}': "உங்கள் விவரங்கள் சேமிக்கப்படவில்லை. {reason}",
   'I have read the {terms} and the {privacy}, and I understand eligibility to donate is confirmed by medical staff.': 'நான் {terms} மற்றும் {privacy} ஆகியவற்றைப் படித்துவிட்டேன்; தானம் செய்வதற்கான தகுதியை மருத்துவப் பணியாளர்களே உறுதிசெய்வார்கள் என்பதைப் புரிந்துகொள்கிறேன்.',
   'pilot terms': 'முன்னோட்ட விதிமுறைகள்',
   'privacy notice': 'தனியுரிமை அறிவிப்பு',
@@ -170,6 +175,7 @@ export default {
 
 // English texts this area passes to t() through a variable, not a literal.
 export const INDIRECT = [
+  'Your details were not saved. {reason}',
   // Select options (only "Other" has Tamil; place names stay as they are)
   'Other',
   // LoginPage messages kept in state or handed over in navigation state

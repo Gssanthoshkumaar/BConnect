@@ -18,6 +18,7 @@ const NotificationsPage = lazy(() => import('../pages/NotificationsPage'))
 const ProfilePage = lazy(() => import('../pages/ProfilePage'))
 const SettingsPage = lazy(() => import('../pages/SettingsPage'))
 const ConversationPage = lazy(() => import('../pages/ConversationPage'))
+const CompleteProfilePage = lazy(() => import('../pages/CompleteProfilePage'))
 const LegalPage = lazy(() => import('../pages/LegalPage'))
 const NotFoundPage = lazy(() => import('../pages/NotFoundPage'))
 
@@ -34,6 +35,7 @@ export default function AppRoutes() {
         <Route path="/register" element={<EnglishOnly><RegisterPage /></EnglishOnly>} />
         <Route path="/forgot-password" element={<EnglishOnly><ForgotPasswordPage /></EnglishOnly>} />
         <Route path="/reset-password" element={<EnglishOnly><ResetPasswordPage /></EnglishOnly>} />
+        <Route path="/complete-profile" element={<ProtectedRoute><EnglishOnly><CompleteProfilePage /></EnglishOnly></ProtectedRoute>} />
         <Route path="/dashboard" element={signedIn(<DashboardPage />)} />
         <Route path="/find-blood" element={signedIn(<FindBloodPage />)} />
         <Route path="/request-blood" element={signedIn(<RequestBloodPage />)} />

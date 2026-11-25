@@ -12,7 +12,7 @@
 - **Contacts and chat** — after acceptance: tap-to-call phone, email, address (only if shared), and a live chat between the two people. Block and report are one tap away.
 - **Chat-style notifications** — one row per person (avatar, last alert, unread count) with filter chips: All · Requests · Accepted · Declined · Messages · General.
 - **Dashboard** — "Requests I sent" and "Requests for me" with status and a link to each conversation.
-- **Accounts** — email sign-up in 4 steps, log in, password reset; Google sign-in appears automatically once it is enabled in Supabase; optional Cloudflare Turnstile bot check.
+- **Accounts** — email sign-up in 4 steps, log in, password reset; Google sign-in (on since 26 Nov 2026), after which a one-time "Complete your profile" form asks for the same details as email sign-up (phone, date of birth 18+, blood group, city, terms); optional Cloudflare Turnstile bot check.
 - **Two-step verification** — authenticator-app codes at log-in, set up in Settings. Enforced by the database: an account with two-step turned on gets nothing from its password alone.
 - **English and தமிழ்** — the interface switches to Tamil from the header or Settings and remembers the choice on the device. Sign-in pages, the header city picker and the footer stay in English by design.
 - **Your data (DPDP Act 2023)** — download everything held about you as JSON, or permanently delete your account, from Settings → Your data.

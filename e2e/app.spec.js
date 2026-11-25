@@ -139,6 +139,32 @@ test.describe('signed in', () => {
     expect(backend.calls.find((call) => call.path === '/rest/v1/rpc/send_donation_message').body).toMatchObject({ p_request_id: 'dr-in-1' })
   })
 
+  // Regression: a Google sign-up could use every page without a blood group,
+  // phone, age check or accepted terms.
+  test('a Google account completes its profile before anything else', async ({ page }) => {
+    const backend = createBackend({ googleAccount: true })
+    await useFakeSupabase(page, backend)
+    await logIn(page)
+    await expect(page).toHaveURL(/\/complete-profile$/)
+    await page.goto('/find-blood')
+    await expect(page).toHaveURL(/\/complete-profile$/)
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Complete your profile')
+    const overflow = await page.evaluate(() => document.scrollingElement.scrollWidth - window.innerWidth)
+    expect(overflow).toBeLessThanOrEqual(1)
+
+    await page.getByLabel('Phone number').fill('+91 98000 00001')
+    await page.getByLabel('Date of birth').fill('1995-04-12')
+    await page.getByLabel('Blood group', { exact: true }).selectOption('B+')
+    await page.getByLabel('State', { exact: true }).selectOption('Tamil Nadu')
+    await page.getByLabel('City', { exact: true }).selectOption('Madurai')
+    await page.getByRole('checkbox', { name: /pilot terms/ }).check()
+    await page.getByRole('button', { name: 'Save and continue' }).click()
+
+    await expect(page).toHaveURL(/\/find-blood$/)
+    const saved = backend.calls.find((c) => c.method === 'PATCH' && c.path === '/rest/v1/profiles')
+    expect(saved.body).toMatchObject({ phone_number: '+919800000001', date_of_birth: '1995-04-12', blood_group: 'B+', city: 'Madurai', availability: 'Unavailable' })
+  })
+
   test('in Tamil, no page is wider than the screen', async ({ page }) => {
     await useFakeSupabase(page, createBackend())
     await logIn(page)

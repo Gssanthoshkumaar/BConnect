@@ -68,3 +68,15 @@ export function validateProfileEdit(values) {
   if ((values.city || '').length > 80 || (values.state || '').length > 80 || (values.country || '').length > 80) return 'Location names must be under 80 characters.'
   return ''
 }
+
+/**
+ * The one-time "Complete your profile" form for accounts made with Google:
+ * the same rules as email sign-up (name, phone, age 18+, blood group,
+ * location, consent), so both kinds of account hold the same details.
+ */
+export function validateProfileCompletion(form, now = new Date()) {
+  if (!form.fullName?.trim()) return 'Enter your full name.'
+  if (form.fullName.trim().length > 120) return 'Keep your name under 120 characters.'
+  if (!phonePattern.test(normalisePhone(form.phone))) return 'Enter a valid phone number with country code, for example +919876543210.'
+  return validateRegistrationStep(2, form, now) || validateRegistrationStep(3, form, now) || validateRegistrationStep(4, form, now)
+}

@@ -196,5 +196,5 @@ Routes: `/`, `/login`, `/register`, `/forgot-password`, `/reset-password`,
 ## Useful context
 
 - Live Supabase project ref: `kkcwwbcmgvgmywsrvysj` (keys never in the repo).
-- Google sign-in is off until the owner adds an OAuth client (the UI explains).
+- Google sign-in is on; an incomplete Google account goes to `/complete-profile`.
 

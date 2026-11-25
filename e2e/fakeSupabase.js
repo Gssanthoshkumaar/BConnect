@@ -22,7 +22,7 @@ function accessToken(user, aal) {
   return `${b64url({ alg: 'HS256', typ: 'JWT' })}.${b64url(payload)}.${Buffer.from('e2e-signature').toString('base64url')}`
 }
 
-export function createBackend({ withTwoStep = false, incomingRequest = false } = {}) {
+export function createBackend({ withTwoStep = false, incomingRequest = false, googleAccount = false } = {}) {
   const user = {
     id: '00000000-0000-4000-8000-000000000001',
     aud: 'authenticated',
@@ -37,7 +37,10 @@ export function createBackend({ withTwoStep = false, incomingRequest = false } =
   return {
     user,
     aal: 'aal1',
-    profile: { id: user.id, email: user.email, full_name: 'Asha K', phone_number: '+919876543210', blood_group: 'O+', date_of_birth: '1990-05-01', country: 'India', state: 'Tamil Nadu', city: 'Chennai', availability: 'Available', donation_count: 0, verified: false, avatar_url: '' },
+    // A Google sign-up starts with only a name and an email.
+    profile: googleAccount
+      ? { id: user.id, email: user.email, full_name: 'Asha K', phone_number: '', blood_group: null, date_of_birth: null, country: 'India', state: '', city: '', availability: 'Unavailable', donation_count: 0, verified: false, avatar_url: '' }
+      : { id: user.id, email: user.email, full_name: 'Asha K', phone_number: '+919876543210', blood_group: 'O+', date_of_birth: '1990-05-01', country: 'India', state: 'Tamil Nadu', city: 'Chennai', availability: 'Available', donation_count: 0, verified: false, avatar_url: '' },
     donors: [
       { user_id: 'd1', display_name: 'Donor 7f3a', blood_group: 'O-', city: 'Chennai', availability: 'Available', donation_count: 2, verified: true },
       { user_id: 'd2', display_name: 'Donor 21bc', blood_group: 'A+', city: 'Madurai', availability: 'Available', donation_count: 0, verified: false },
@@ -180,6 +183,11 @@ export async function useFakeSupabase(page, backend) {
     if (table === 'rpc/delete_my_account') {
       backend.deleted = true
       return route.fulfill({ status: 204 })
+    }
+    // Like PostgREST: a profile update answers with the saved row.
+    if (method === 'PATCH' && table === 'profiles') {
+      Object.assign(backend.profile, body)
+      return json(route, backend.profile)
     }
     if (method === 'PATCH') return route.fulfill({ status: 204 })
     return json(route, {})

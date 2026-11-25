@@ -8,6 +8,7 @@ const TITLES = {
   '/register': 'Create account',
   '/forgot-password': 'Forgot password',
   '/reset-password': 'Reset password',
+  '/complete-profile': 'Complete your profile',
   '/dashboard': 'Dashboard',
   '/find-blood': 'Find blood',
   '/request-blood': 'Request blood',

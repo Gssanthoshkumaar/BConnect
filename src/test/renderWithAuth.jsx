@@ -8,7 +8,7 @@ export function makeAuth(overrides = {}) {
   return {
     session: { user: { id: 'user-1' } },
     user: { id: 'user-1', email: 'asha@example.com' },
-    profile: { id: 'user-1', full_name: 'Asha K', email: 'asha@example.com', blood_group: 'O+', city: 'Chennai', state: 'Tamil Nadu', country: 'India', availability: 'Available', verified: false },
+    profile: { id: 'user-1', full_name: 'Asha K', email: 'asha@example.com', phone_number: '+919800000001', date_of_birth: '1995-04-12', blood_group: 'O+', city: 'Chennai', state: 'Tamil Nadu', country: 'India', availability: 'Available', verified: false },
     setProfile: () => {},
     signOut: async () => {},
     syncSession: async () => {},

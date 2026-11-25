@@ -324,7 +324,7 @@ export default function RegisterPage() {
             </dl>
             <label className="flex items-start gap-3 text-[13px] leading-5 text-slate-700">
               <input type="checkbox" name="listInDirectory" checked={form.listInDirectory} onChange={updateField} className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-400 text-red-600 focus:ring-red-500" />
-              <span><strong className="font-semibold text-slate-900">{t('List me as an available donor.')}</strong> {t('Signed-in members see only a pseudonymous entry with your blood group and city. You can change this any time.')}</span>
+              <span><strong className="font-semibold text-slate-900">{t('List me as an available donor.')}</strong> {t('Signed-in members see your name, blood group and city. You can change this any time.')}</span>
             </label>
             <label className="flex items-start gap-3 text-[13px] leading-5 text-slate-700">
               <input id="reg-acceptTerms" type="checkbox" name="acceptTerms" checked={form.acceptTerms} onChange={updateField} aria-invalid={invalidField === 'acceptTerms' || undefined} className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-400 text-red-600 focus:ring-red-500" />
