@@ -1,4 +1,4 @@
-import { useContext, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { AuthContext } from '../lib/auth'
 import { supabase, isSupabaseConfigured } from '../lib/supabaseClient'
 import { PROFILE_COLUMNS, friendlyError, locateCity } from '../lib/utils'
@@ -33,6 +33,10 @@ export default function ProfilePage() {
   const [saving, setSaving] = useState(false)
   const [locating, setLocating] = useState(false)
   const [availabilitySaving, setAvailabilitySaving] = useState(false)
+  // Hiding takes a second, deliberate tap: a one-tap hide on a phone took a
+  // donor out of Find blood without them meaning to.
+  const [confirmHide, setConfirmHide] = useState(false)
+  const keepListedRef = useRef(null)
   const [loggingOut, setLoggingOut] = useState(false)
   const [manualCity, setManualCity] = useState(false)
   const [draft, setDraft] = useState(() => draftFrom(profile))
@@ -111,8 +115,12 @@ export default function ProfilePage() {
     }
   }
 
-  const toggleAvailability = async () => {
-    const next = profile?.availability === 'Available' ? 'Unavailable' : 'Available'
+  useEffect(() => {
+    if (confirmHide) keepListedRef.current?.focus()
+  }, [confirmHide])
+
+  const setAvailability = async (next) => {
+    setConfirmHide(false)
     setAvailabilitySaving(true)
     try {
       await persist({ availability: next })
@@ -179,7 +187,7 @@ export default function ProfilePage() {
                 <p className="text-base font-bold text-slate-900">{t('Donor availability')}</p>
                 <p className="mt-1 text-slate-600">
                   {isAvailable
-                    ? t('You appear in the pseudonymous donor directory (blood group and city only).')
+                    ? t('You appear in Find blood with your first name, last initial, blood group and city.')
                     : t('You are hidden from the donor directory.')}
                 </p>
               </div>
@@ -187,13 +195,26 @@ export default function ProfilePage() {
                 type="button"
                 role="switch"
                 aria-checked={isAvailable}
-                onClick={toggleAvailability}
-                disabled={availabilitySaving || !profile?.blood_group}
+                onClick={() => (isAvailable ? setConfirmHide(true) : setAvailability('Available'))}
+                disabled={availabilitySaving || confirmHide || !profile?.blood_group}
                 className={`inline-flex shrink-0 items-center gap-2 rounded-lg px-5 py-2.5 text-xs font-bold transition disabled:opacity-60 ${isAvailable ? 'bg-emerald-700 text-white hover:bg-emerald-800' : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'}`}
               >
                 {availabilitySaving ? t('Saving…') : isAvailable ? t('Available — tap to hide') : t('Unavailable — tap to list me')}
               </button>
             </div>
+            {confirmHide ? (
+              <div role="group" aria-labelledby="confirm-hide-text" className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
+                <p id="confirm-hide-text" className="text-sm text-slate-800">{t('Hide yourself from Find blood? Nobody can send you a request until you list yourself again.')}</p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button type="button" ref={keepListedRef} onClick={() => setConfirmHide(false)} className="min-h-[44px] rounded-lg bg-emerald-700 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2">
+                    {t('Keep me listed')}
+                  </button>
+                  <button type="button" onClick={() => setAvailability('Unavailable')} className="min-h-[44px] rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400 focus-visible:ring-offset-2">
+                    {t('Yes, hide me')}
+                  </button>
+                </div>
+              </div>
+            ) : null}
             {!profile?.blood_group ? <p className="text-xs text-amber-800">{t('A confirmed blood group is needed before you can be listed.')}</p> : null}
           </div>
         </div>

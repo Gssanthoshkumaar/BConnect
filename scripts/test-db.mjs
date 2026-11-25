@@ -102,6 +102,8 @@ if (ALL_IN_ONE) {
   await expectOk('review-fixes migration is re-runnable', async () => db.exec(await read('supabase/migrations/20261125120000_p2p_review_fixes.sql')))
   await expectOk('directory names migration applies', async () => db.exec(await read('supabase/migrations/20261125140000_directory_real_names.sql')))
   await expectOk('directory names migration is re-runnable', async () => db.exec(await read('supabase/migrations/20261125140000_directory_real_names.sql')))
+  await expectOk('directory whitespace migration applies', async () => db.exec(await read('supabase/migrations/20261125160000_directory_name_whitespace.sql')))
+  await expectOk('directory whitespace migration is re-runnable', async () => db.exec(await read('supabase/migrations/20261125160000_directory_name_whitespace.sql')))
 }
 const unindexed = await db.query(`select c.conrelid::regclass::text as tbl, a.attname as col from pg_constraint c
   join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
@@ -432,6 +434,13 @@ listed.rows[0]?.display_name === 'Kumar S.' ? ok('members see the donor by name 
 await asUser(P2, () => db.query(`update public.profiles set full_name = 'Kumaran Selvam' where id = '${P2}'`))
 const renamed = await asUser(P1, () => db.query(`select display_name from public.donor_directory where user_id = '${P2}'`))
 renamed.rows[0]?.display_name === 'Kumaran S.' ? ok('editing the name refreshes the directory') : fail('editing the name refreshes the directory', JSON.stringify(renamed.rows))
+// Regression: a tab or Unicode space between names showed the full name
+const oddNames = { tab: 'Kumar\tSelvam', nbsp: 'Kumar\u00a0Selvam', wide: 'Kumar\u3000Selvam', trailing: 'Kumar Selvam\t', newline: 'Priya\nDevi Raman', blank: ' \t\u00a0 ' }
+const oddWant = { tab: 'Kumar S.', nbsp: 'Kumar S.', wide: 'Kumar S.', trailing: 'Kumar S.', newline: 'Priya R.', blank: 'Donor 12345678' }
+for (const [k, v] of Object.entries(oddNames)) {
+  const r = await db.query(`select public.directory_display_name($1, '12345678-0000-4000-8000-000000000000') as n`, [v])
+  r.rows[0]?.n === oddWant[k] ? ok(`directory label never shows a full name (${k})`) : fail(`directory label never shows a full name (${k})`, JSON.stringify(r.rows[0]))
+}
 await expectError('browsers cannot call the naming helper directly', () => asAnon(() => db.query(`select public.directory_display_name('x y', gen_random_uuid())`)), /permission denied/)
 
 console.log(failures ? `\n${failures} FAILED` : '\nALL DATABASE CHECKS PASSED')

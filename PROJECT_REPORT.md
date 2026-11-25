@@ -228,11 +228,12 @@ with `CANCELLED` possible from any non-final state (legacy `OPEN` → `REVIEWED`
 
 ### Configuration
 
-- Schema source: `supabase/migrations/` (10 files), all applied live and recorded
-  in `supabase_migrations.schema_migrations` (7–10 on 25 Nov 2026;
+- Schema source: `supabase/migrations/` (11 files), all applied live and recorded
+  in `supabase_migrations.schema_migrations` (7–11 on 25 Nov 2026;
   9 fixes security-review findings: blocks cannot be detected, reports name
   only your own requests, contacts and chat close 7 days after the need;
-  10 shows directory names as first name + last initial).
+  10 shows directory names as first name + last initial; 11 treats tabs and
+  Unicode spaces as spaces so a full name can never show).
   Single-file equivalent: `supabase/supabase_all_in_one.sql`.
 - Realtime publication `supabase_realtime` includes `public.notifications`.
 - Auth: email/password enabled; TOTP two-step available; Google provider

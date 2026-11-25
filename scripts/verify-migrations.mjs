@@ -113,6 +113,18 @@ const migrations = [
     ],
     forbidden: ['phone_number', 'email', 'address_line1', 'date_of_birth', 'drop ', 'grant all', 'using (true)'],
   },
+  {
+    file: 'supabase/migrations/20261125160000_directory_name_whitespace.sql',
+    required: [
+      'function public.directory_display_name(',
+      'regexp_split_to_array(',
+      '\\u00a0',
+      '\\u3000',
+      'set search_path = public, pg_temp',
+      'revoke all on function public.directory_display_name(text, uuid) from public, anon',
+    ],
+    forbidden: ['phone_number', 'email', 'address_line1', 'date_of_birth', 'drop ', 'grant all', 'using (true)', "position(' ' in"],
+  },
 ]
 
 const files = await readdir('supabase/migrations')

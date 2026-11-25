@@ -212,6 +212,26 @@ describe('profile editing', () => {
     expect(screen.getByRole('button', { name: 'Save changes' })).toBeTruthy()
   })
 
+  // Regression: one tap on "Available — tap to hide" took a donor out of Find blood.
+  it('asks before hiding a donor, and keeps them listed by default', async () => {
+    const user = userEvent.setup()
+    const setProfile = vi.fn()
+    renderWithAuth(<ProfilePage />, { auth: makeAuth({ setProfile }) })
+    await user.click(screen.getByRole('switch', { name: 'Available — tap to hide' }))
+    expect(mocks.update.payload).toBeNull()
+    expect(screen.getByText(/Hide yourself from Find blood\?/)).toBeTruthy()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Keep me listed' }))
+
+    await user.click(screen.getByRole('button', { name: 'Keep me listed' }))
+    expect(mocks.update.payload).toBeNull()
+    expect(screen.queryByText(/Hide yourself from Find blood\?/)).toBeNull()
+
+    await user.click(screen.getByRole('switch'))
+    await user.click(screen.getByRole('button', { name: 'Yes, hide me' }))
+    await waitFor(() => expect(setProfile).toHaveBeenCalled())
+    expect(mocks.update.payload).toEqual({ availability: 'Unavailable' })
+  })
+
   it('does not claim verification the donor does not have', () => {
     renderWithAuth(<ProfilePage />)
     expect(screen.queryByText(/verified donor/i)).toBeNull()

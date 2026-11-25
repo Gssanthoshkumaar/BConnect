@@ -2,7 +2,7 @@
 -- B Connect — complete database schema in one file
 -- =============================================================================
 --
--- The final state of all ten files in supabase/migrations/ (2026-08-14 to
+-- The final state of all eleven files in supabase/migrations/ (2026-08-14 to
 -- 2026-11-24), written as one script that can be pasted into the Supabase SQL
 -- Editor and run as a whole.
 --
@@ -359,11 +359,16 @@ immutable
 set search_path = public, pg_temp
 as $$
   select case
-    when nullif(btrim(coalesce(p_full_name, '')), '') is null then 'Donor ' || left(p_id::text, 8)
-    when position(' ' in btrim(p_full_name)) = 0 then left(btrim(p_full_name), 40)
-    else left(split_part(btrim(p_full_name), ' ', 1), 40) || ' '
-      || upper(left(regexp_replace(btrim(p_full_name), '^.*\s', ''), 1)) || '.'
-  end;
+    when coalesce(w[1], '') = '' then 'Donor ' || left(p_id::text, 8)
+    when cardinality(w) = 1 then left(w[1], 40)
+    else left(w[1], 40) || ' ' || upper(left(w[cardinality(w)], 1)) || '.'
+  end
+  from (
+    select regexp_split_to_array(
+      btrim(regexp_replace(coalesce(p_full_name, ''),
+        '[\s\u0085\u00a0\u1680\u180e\u2000-\u200d\u2028\u2029\u202f\u205f\u2060\u3000\ufeff]+', ' ', 'g')),
+      ' ') as w
+  ) words;
 $$;
 
 create or replace function public.sync_donor_directory_from_profile()

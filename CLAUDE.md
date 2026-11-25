@@ -63,7 +63,7 @@ There is no TypeScript; ESLint is the static check.
     loaded only when chosen), `accountApi.js` (data export, account deletion),
     `mfa.js` (authenticator-app two-step), `captcha.js` (Cloudflare Turnstile).
 - `src/data/` static content (partner hospitals list, Tamil/English quotes).
-- `supabase/migrations/` the only schema source of truth (10 files, all
+- `supabase/migrations/` the only schema source of truth (11 files, all
   applied live). Hospital tables (`blood_requests`, partners, coordinators, …)
   stay in the database, unused by the app.
   `supabase/supabase_all_in_one.sql` is the same final schema in one file.

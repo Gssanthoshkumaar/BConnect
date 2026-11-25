@@ -135,7 +135,7 @@ Rules for tests:
   hospital approval. The hospital tables and `create_pilot_request` remain in
   the database but nothing in the app uses them.
 - `brand/` holds original artwork (not shipped); `public/` must stay small.
-- All 10 migrations are applied live (7–10 on 2026-11-25 through the
+- All 11 migrations are applied live (7–11 on 2026-11-25 through the
   dashboard SQL editor, recorded in `supabase_migrations.schema_migrations`;
   live smoke test 33 / 33). New migrations still need the owner's approval.
 - The GitHub repo is linked to the owner's Vercel project (Hobby plan), which
