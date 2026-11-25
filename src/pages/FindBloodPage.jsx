@@ -3,6 +3,8 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { AuthContext } from '../lib/auth.js'
 import { useT } from '../lib/i18n.js'
 import { BLOOD_GROUPS, compatibleDonorGroups, isValidBloodGroup } from '../lib/utils'
+import { OPEN_STATUSES } from '../lib/p2pApi.js'
+import RequestDonorDialog from '../components/RequestDonorDialog.jsx'
 import { MapPin, RefreshCw, ShieldCheck } from 'lucide-react'
 
 // One page for the donor directory: a single row of patient blood groups.
@@ -11,9 +13,16 @@ import { MapPin, RefreshCw, ShieldCheck } from 'lucide-react'
 const PAGE_SIZE = 60
 
 export default function FindBloodPage() {
-  const { donors, dataStatus, refreshData, locationInfo } = useContext(AuthContext)
+  const { donors, requests = [], user, dataStatus, refreshData, locationInfo } = useContext(AuthContext)
   const [searchParams, setSearchParams] = useSearchParams()
+  const [dialogDonor, setDialogDonor] = useState(null)
   const t = useT()
+
+  // Donors this member already asked and who have not declined: the server
+  // refuses a second open request, so the button says so up front.
+  const askedDonorIds = useMemo(() => new Set(requests
+    .filter((request) => request.requester_id === user?.id && OPEN_STATUSES.includes(request.status))
+    .map((request) => request.donor_id)), [requests, user])
 
   const groupParam = searchParams.get('group')
   const patientGroup = isValidBloodGroup(groupParam) ? groupParam : ''
@@ -81,7 +90,7 @@ export default function FindBloodPage() {
       <section>
         <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">{t('Find blood')}</h1>
         <p className="mt-1 max-w-2xl text-sm text-slate-600">
-          {t("Choose the patient's blood group to see compatible donors. Donors are listed only if they chose to be, and their contact details stay private until a hospital approves a match.")}
+          {t("Choose the patient's blood group to see compatible donors. Donors are listed only if they chose to be, and their contact details stay private until they accept your request.")}
         </p>
       </section>
 
@@ -139,7 +148,7 @@ export default function FindBloodPage() {
               onChange={(e) => setParams({ verified: e.target.checked ? '1' : '' })}
               className="h-4 w-4 rounded border-slate-300 text-red-600 focus:ring-red-500"
             />
-            {t('Partner-reviewed only')}
+            {t('Reviewed donors only')}
           </label>
         </div>
         {(locationInfo?.city && cityFilter.toLowerCase() !== locationInfo.city.toLowerCase()) || hasFilters ? (
@@ -188,20 +197,32 @@ export default function FindBloodPage() {
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5">
                           <h3 className="truncate text-base font-semibold text-slate-900">{donor.name}</h3>
-                          {donor.verified ? <ShieldCheck size={16} className="shrink-0 text-emerald-700" aria-label={t('Partner reviewed')} /> : null}
+                          {donor.verified ? <ShieldCheck size={16} className="shrink-0 text-emerald-700" aria-label={t('Reviewed')} /> : null}
                         </div>
                         <p className="text-sm text-slate-600">{donor.blood_group} · {donor.city || t('City not shared')}</p>
                       </div>
                       <span className="rounded-md bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-800">{t('Available')}</span>
                     </div>
                     <div className="flex gap-2">
-                      <Link to={`/donor/${donor.id}`} className="flex-1 rounded-lg border border-slate-300 px-3 py-2.5 text-center text-sm font-semibold text-slate-800 transition hover:bg-slate-50">
+                      <Link to={`/donor/${donor.id}`} className="flex min-h-[44px] flex-1 items-center justify-center rounded-lg border border-slate-300 px-3 py-2.5 text-center text-sm font-semibold text-slate-800 transition hover:bg-slate-50">
                         {t('View entry')}
                       </Link>
-                      <Link to="/request-blood" className="flex-1 rounded-lg bg-red-600 px-3 py-2.5 text-center text-sm font-semibold text-white transition hover:bg-red-700">
-                        {t('Request blood')}
-                      </Link>
+                      {donor.id === user?.id ? null : askedDonorIds.has(donor.id) ? (
+                        // aria-disabled keeps it focusable, so the reason is still announced.
+                        <button type="button" aria-disabled="true" aria-describedby={`asked-${donor.id}`} className="min-h-[44px] flex-1 cursor-not-allowed rounded-lg bg-slate-100 px-3 py-2.5 text-sm font-semibold text-slate-600">
+                          {t('Requested')}
+                        </button>
+                      ) : (
+                        <button type="button" onClick={() => setDialogDonor(donor)} aria-label={t('Request {name}', { name: donor.name })} className="min-h-[44px] flex-1 rounded-lg bg-red-600 px-3 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400 focus-visible:ring-offset-2">
+                          {t('Request')}
+                        </button>
+                      )}
                     </div>
+                    {donor.id !== user?.id && askedDonorIds.has(donor.id) ? (
+                      <p id={`asked-${donor.id}`} className="-mt-1 text-xs text-slate-600">
+                        {t('You already have an open request with this donor.')} <Link to={`/messages/${donor.id}`} className="font-semibold text-red-700 underline">{t('Open conversation')}</Link>
+                      </p>
+                    ) : null}
                   </li>
                 ))}
               </ul>
@@ -216,12 +237,11 @@ export default function FindBloodPage() {
             {results.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center">
                 <p className="text-sm font-semibold text-slate-900">{t('No available donors match these filters.')}</p>
-                <p className="mt-1 text-sm text-slate-600">{t('Try another city or clear the filters. For urgent needs, send a request so the hospital can search its own registry.')}</p>
+                <p className="mt-1 text-sm text-slate-600">{t('Try another city or clear the filters. For urgent needs, contact a nearby blood bank directly.')}</p>
                 <div className="mt-4 flex flex-wrap justify-center gap-2">
                   {hasFilters ? (
                     <button type="button" onClick={resetFilters} className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50">{t('Clear filters')}</button>
                   ) : null}
-                  <Link to="/request-blood" className="rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700">{t('Request blood')}</Link>
                 </div>
               </div>
             ) : null}
@@ -229,6 +249,14 @@ export default function FindBloodPage() {
           </section>
         </>
       )}
+
+      <RequestDonorDialog
+        open={Boolean(dialogDonor)}
+        onClose={() => setDialogDonor(null)}
+        donors={dialogDonor ? [dialogDonor] : []}
+        initialBloodGroup={patientGroup}
+        initialCity={dialogDonor?.city}
+      />
     </div>
   )
 }

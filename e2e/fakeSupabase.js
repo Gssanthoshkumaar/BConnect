@@ -22,7 +22,7 @@ function accessToken(user, aal) {
   return `${b64url({ alg: 'HS256', typ: 'JWT' })}.${b64url(payload)}.${Buffer.from('e2e-signature').toString('base64url')}`
 }
 
-export function createBackend({ withTwoStep = false } = {}) {
+export function createBackend({ withTwoStep = false, incomingRequest = false } = {}) {
   const user = {
     id: '00000000-0000-4000-8000-000000000001',
     aud: 'authenticated',
@@ -44,7 +44,22 @@ export function createBackend({ withTwoStep = false } = {}) {
     ],
     partners: [{ id: 'org-1', display_name: 'Verified Test Hospital', city: 'Chennai' }],
     requests: [],
-    notifications: [],
+    // Person-to-person requests, messages and the other people's contacts.
+    donationRequests: incomingRequest ? [{
+      id: 'dr-in-1', requester_id: 'u-ravi', donor_id: user.id, requester_name: 'Ravi', donor_name: 'Donor 00000000',
+      blood_group: 'O+', units: 1, hospital_name: 'Govt Blood Bank', city: 'Chennai',
+      needed_by: new Date(Date.now() + 86400000).toISOString(), safe_message: 'For my father, surgery tomorrow',
+      status: 'PENDING', created_at: new Date().toISOString(), updated_at: new Date().toISOString(), responded_at: null,
+    }] : [],
+    messages: [],
+    contacts: {
+      d1: { user_id: 'd1', full_name: 'Kumar Selvam', phone_number: '+919800000001', email: 'kumar@example.com', city: 'Chennai', address: null },
+      'u-ravi': { user_id: 'u-ravi', full_name: 'Ravi Shankar', phone_number: '+919800000002', email: 'ravi@example.com', city: 'Chennai', address: '4 Lake Road' },
+    },
+    notifications: incomingRequest ? [{
+      id: 'n-in-1', title: 'Ravi needs O+ blood', body: '1 unit(s) at Govt Blood Bank, Chennai. Open to accept or decline.',
+      kind: 'REQUEST', actor_id: 'u-ravi', donation_request_id: 'dr-in-1', severity: 'HIGH', status: 'unread', created_at: new Date().toISOString(),
+    }] : [],
     calls: [],
     deleted: false,
     session() {
@@ -60,9 +75,14 @@ export async function useFakeSupabase(page, backend) {
   // Realtime: accept the socket and answer joins, so the app reports "live".
   await page.routeWebSocket(/e2e-test\.supabase\.co\/realtime/, (ws) => {
     ws.onMessage((message) => {
-      const [joinRef, ref, topic, event] = JSON.parse(String(message))
-      if (event === 'phx_join' || event === 'heartbeat' || event === 'access_token') {
-        ws.send(JSON.stringify([joinRef, ref, topic, 'phx_reply', { status: 'ok', response: { postgres_changes: [] } }]))
+      const [joinRef, ref, topic, event, payload] = JSON.parse(String(message))
+      if (event === 'phx_join') {
+        // Echo the requested bindings with ids, as the real server does, so the
+        // client reports the channel as live (no "updates unavailable" banner).
+        const bindings = (payload?.config?.postgres_changes || []).map((binding, index) => ({ ...binding, id: index + 1 }))
+        ws.send(JSON.stringify([joinRef, ref, topic, 'phx_reply', { status: 'ok', response: { postgres_changes: bindings } }]))
+      } else if (event === 'heartbeat' || event === 'access_token') {
+        ws.send(JSON.stringify([joinRef, ref, topic, 'phx_reply', { status: 'ok', response: {} }]))
       }
     })
   })
@@ -106,6 +126,9 @@ export async function useFakeSupabase(page, backend) {
       if (table === 'notifications') return json(route, backend.notifications)
       if (table === 'pilot_organizations') return json(route, backend.partners)
       if (table === 'coordinator_memberships') return json(route, [])
+      if (table === 'donation_requests') return json(route, backend.donationRequests)
+      if (table === 'donation_messages') return json(route, backend.messages)
+      if (table === 'user_blocks') return json(route, [])
       return json(route, [])
     }
     if (table === 'rpc/create_pilot_request') {
@@ -118,6 +141,41 @@ export async function useFakeSupabase(page, backend) {
       backend.requests.unshift(row)
       return json(route, [row])
     }
+    const other = (request) => (request.requester_id === backend.user.id ? request.donor_id : request.requester_id)
+    const findRequest = () => backend.donationRequests.find((r) => r.id === body?.p_request_id)
+    if (table === 'rpc/send_donation_request') {
+      const donor = backend.donors.find((d) => d.user_id === body.p_donor_id)
+      const row = {
+        id: `dr-${backend.donationRequests.length + 1}`, requester_id: backend.user.id, donor_id: body.p_donor_id,
+        requester_name: 'Asha', donor_name: donor?.display_name || 'Donor', blood_group: body.p_blood_group, units: body.p_units,
+        hospital_name: body.p_hospital_name, city: body.p_city, needed_by: body.p_needed_by, safe_message: body.p_message,
+        status: 'PENDING', created_at: new Date().toISOString(), updated_at: new Date().toISOString(), responded_at: null,
+      }
+      backend.donationRequests.unshift(row)
+      return json(route, row)
+    }
+    if (table === 'rpc/respond_to_donation_request') {
+      const request = findRequest()
+      request.status = body.p_accept ? 'ACCEPTED' : 'DECLINED'
+      request.responded_at = new Date().toISOString()
+      return json(route, request)
+    }
+    if (table === 'rpc/cancel_donation_request') {
+      const request = findRequest()
+      request.status = 'CANCELLED'
+      return json(route, request)
+    }
+    if (table === 'rpc/get_donation_contacts') {
+      const request = findRequest()
+      if (request?.status !== 'ACCEPTED') return json(route, { code: 'P0001', message: 'Contact details are shared only after the donor accepts' }, 400)
+      return json(route, [backend.contacts[other(request)]])
+    }
+    if (table === 'rpc/send_donation_message') {
+      const message = { id: `m-${backend.messages.length + 1}`, request_id: body.p_request_id, sender_id: backend.user.id, body: body.p_body, created_at: new Date().toISOString() }
+      backend.messages.push(message)
+      return json(route, message)
+    }
+    if (table === 'rpc/set_user_block' || table === 'rpc/report_user') return route.fulfill({ status: 204 })
     if (table === 'rpc/export_my_data') return json(route, { format: 'b-connect-export-v1', profile: backend.profile, blood_requests: backend.requests })
     if (table === 'rpc/delete_my_account') {
       backend.deleted = true

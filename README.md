@@ -1,21 +1,23 @@
 # B Connect
 
-**Connect. Donate. Save Lives.** B Connect is a blood-donation coordination web app for India. A patient's family can find compatible donors and send a request to a verified partner hospital or blood bank; a partner coordinator reviews it and arranges a safe match. Donor contact details stay private until a match is approved.
+**Connect. Donate. Save Lives.** B Connect is a blood-donation web app for India. A patient's family finds compatible donors and **asks a donor directly**. The donor accepts or declines; once a donor accepts, both people see each other's name, phone and email (and address only if that person allows it) and can chat to arrange the donation at a licensed blood bank or hospital. Contact details never appear in any list.
 
-> **Status: pilot.** The app is not approved for public launch. Real-world matching starts only after one verified partner and its coordinators are onboarded (see [docs/OPERATIONS.md](docs/OPERATIONS.md)). B Connect is **not an emergency service** — in an emergency call **112** (or **108** for an ambulance).
+> **Status: pilot.** B Connect is **not an emergency service** — in an emergency call **112** (or **108** for an ambulance). Blood must be donated at a licensed blood bank or hospital, which checks eligibility; buying or selling blood is illegal in India.
 
 ## Features
 
 - **Find blood** — choose the patient's blood group and see every compatible donor (red-cell compatibility, exact group first, your city first); filter by city or partner-reviewed donors. Donors appear only if they opted in, under a pseudonym.
-- **Request blood** — a 4-section form with an India-time (IST) deadline picker; requests go to a verified partner through one atomic, rate-limited database function.
-- **Dashboard** — your requests with a live status timeline, quick actions and donor availability.
-- **Real-time alerts** — in-app notifications (Supabase Realtime) with an unread badge.
-- **Coordinator workspace** — partner coordinators review and advance requests; matching needs a recorded eligibility review and an approved match, and coordinators must use two-step verification.
+- **Ask donors directly** — a **Request** button on every donor card, or the Request blood page (pick up to 3 compatible donors). A short form: blood group, units, hospital or blood bank, IST deadline, message.
+- **Accept or decline** — the donor gets an alert and answers with one tap; a declined requester is told to try another donor.
+- **Contacts and chat** — after acceptance: tap-to-call phone, email, address (only if shared), and a live chat between the two people. Block and report are one tap away.
+- **Chat-style notifications** — one row per person (avatar, last alert, unread count) with filter chips: All · Requests · Accepted · Declined · Messages · General.
+- **Dashboard** — "Requests I sent" and "Requests for me" with status and a link to each conversation.
 - **Accounts** — email sign-up in 4 steps, log in, password reset; Google sign-in appears automatically once it is enabled in Supabase; optional Cloudflare Turnstile bot check.
 - **Two-step verification** — authenticator-app codes at log-in, set up in Settings. Enforced by the database: an account with two-step turned on gets nothing from its password alone.
 - **English and தமிழ்** — the interface switches to Tamil from the header or Settings and remembers the choice on the device. Sign-in pages, the header city picker and the footer stay in English by design.
 - **Your data (DPDP Act 2023)** — download everything held about you as JSON, or permanently delete your account, from Settings → Your data.
-- **Profile and settings** — directory opt-in, city, browser alerts, language, two-step verification, your data, help and safety.
+- **Profile and settings** — directory opt-in, city, browser alerts, language, contact sharing (address on/off), blocked people, two-step verification, your data, help and safety.
+- **Safety limits** — at most 3 requests waiting and 5 a day per person, no duplicate requests to the same donor, 20 messages a minute, all enforced by the database.
 - **Mobile-first** — compact header, icon-only bottom bar, one-line emergency strip; laptops get the full header and navigation.
 - **Accessible and fast** — axe-tested, keyboard and screen-reader friendly, crash screen instead of a blank page, lazy-loaded pages; Tamil is downloaded only when chosen.
 
@@ -59,13 +61,13 @@ Never put a **service-role** key in the front end or in `.env` files that ship t
 | `npm run build` / `npm run preview` | Production build to `dist/` / serve it on port 4173 |
 | `npm run lint` | ESLint (React hooks and refresh rules) |
 | `npm run check:i18n` | Every translated string has Tamil, and no Tamil entry is unused |
-| `npm run test:run` | Vitest unit, component and axe accessibility tests (107) |
+| `npm run test:run` | Vitest unit, component and axe accessibility tests (132) |
 | `npm run verify:migrations` | Structural safety checks on every migration |
 | `npm run verify:vercel` | Checks `vercel.json` (build, routing, caching, security headers, CSP ↔ Supabase URL) |
-| `npm run test:db` | Applies all migrations to an in-memory Postgres and tests RLS, grants, triggers and RPCs as real users (103 checks) |
+| `npm run test:db` | Applies all migrations to an in-memory Postgres and tests RLS, grants, triggers and RPCs as real users (150 checks) |
 | `npm run test:all-in-one` | Proves `supabase/supabase_all_in_one.sql` builds the same database, then runs the DB tests against it |
 | `npm run check` | All of the above plus the build — the pre-merge quality gate (also run by CI) |
-| `npm run test:e2e` | Playwright browser tests on the production build at 1280×610 and 375×667, against a fake Supabase (22) |
+| `npm run test:e2e` | Playwright browser tests on the production build at 1280×610 and 375×667, against a fake Supabase (24) |
 
 ## Database
 
@@ -78,8 +80,9 @@ The schema is versioned in `supabase/migrations/` and applied in order with `sup
 5. `20261123140000_directory_opt_in.sql` — members see only donors who chose to be listed.
 6. `20261124100000_second_pass_hardening.sql` — verification reset on self-edits, opt-in default, expiring contact releases, race-safe rate limits, database-clock timestamps.
 7. `20261124150000_privacy_rights_and_mfa.sql` — `export_my_data()` and `delete_my_account()` (DPDP Act), coordinators need a two-step session, and accounts with two-step get nothing from a password-only session.
+8. `20261125100000_person_to_person_requests.sql` — direct requests (`send_donation_request`, `respond_to_donation_request`, `cancel_donation_request`), contact sharing after acceptance (`get_donation_contacts`), chat (`donation_messages`, `send_donation_message`), blocks and reports, typed alerts.
 
-Migrations 1–6 are applied to the live project. **Migration 7 is not applied yet**; it needs the owner's approval (see [docs/OPERATIONS.md](docs/OPERATIONS.md)). **One-file alternative:** [`supabase/supabase_all_in_one.sql`](supabase/supabase_all_in_one.sql) contains the whole final schema (14 tables, 16 functions, 8 triggers, 32 RLS policies, grants, Realtime). It is re-runnable, drops nothing and runs in one transaction. `scripts/live-smoke-test.sql` checks the signed-in journeys on a live project (28 checks) and rolls everything back.
+All eight migrations are applied to the live project (7 and 8 on 25 Nov 2026, with the live smoke test passing 33 / 33). The old hospital tables stay in the database, unused by the app. **One-file alternative:** [`supabase/supabase_all_in_one.sql`](supabase/supabase_all_in_one.sql) contains the whole final schema (17 tables, 26 functions, 8 triggers, 38 RLS policies, grants, Realtime). It is re-runnable, drops nothing and runs in one transaction. `scripts/live-smoke-test.sql` checks the signed-in journeys on a live project (33 checks) and rolls everything back.
 
 Do not run the old helpers in `supabase/legacy-sql/`.
 
@@ -125,7 +128,8 @@ docs/                  deployment, operations, audits, plans
 
 - No public donor phone numbers, emails, addresses, dates of birth, donation dates or medical notes.
 - Donors opt in to the pseudonymous directory and can hide themselves at any time.
-- No browser-controlled admin, verification, reward, history or coordinator permissions.
-- Coordinators act only from a two-step-verified session, enforced in the database.
+- Contact details are shared only between the two people of an accepted request; the address only if its owner allows it.
+- Requests, answers and messages go through database functions with limits; people can block and report.
+- No browser-controlled admin, verification, reward or history permissions.
 - People can download or erase their data themselves; erasure waits only while live patient care depends on it.
 - No client-side SMS endpoint; all privileged work is server-side.

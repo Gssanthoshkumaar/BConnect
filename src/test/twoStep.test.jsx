@@ -4,15 +4,13 @@ import { cleanup, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import TwoStepPrompt from '../components/TwoStepPrompt.jsx'
 import TwoStepSettings from '../components/TwoStepSettings.jsx'
-import CoordinatorPage from '../pages/CoordinatorPage.jsx'
 import { cleanCode, codeErrorMessage } from '../lib/mfa.js'
 import { withCaptcha } from '../lib/captcha.js'
 import { makeAuth, renderWithAuth } from './renderWithAuth.jsx'
 
 const mfa = vi.hoisted(() => ({ factors: [], calls: [], verifyError: null, level: 'aal1' }))
 vi.mock('../lib/supabaseClient.js', () => {
-  const membership = { organization_id: 'org-1', role: 'COORDINATOR', status: 'ACTIVE', pilot_organizations: { display_name: 'City Blood Bank', city: 'Chennai' } }
-  const chain = { select: () => chain, eq: () => chain, limit: () => chain, maybeSingle: async () => ({ data: membership, error: null }) }
+  const chain = { select: () => chain, eq: () => chain, limit: () => chain, maybeSingle: async () => ({ data: null, error: null }) }
   return {
     isSupabaseConfigured: true,
     supabase: {
@@ -82,14 +80,6 @@ describe('Two-step setup in Settings', () => {
     expect(mfa.calls).toContainEqual(['verify', 'new-factor', '654321'])
     expect((await screen.findByRole('status')).textContent).toMatch(/is on/)
     expect(screen.getByText('On')).toBeTruthy()
-  })
-})
-
-describe('Coordinator desk', () => {
-  it('asks a coordinator without two-step verification to set it up first', async () => {
-    renderWithAuth(<CoordinatorPage />, { route: '/coordinator' })
-    expect(await screen.findByRole('heading', { name: 'Turn on two-step verification' })).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'Set up two-step verification' }).getAttribute('href')).toBe('/settings#two-step')
   })
 })
 

@@ -5,8 +5,10 @@ import common, { INDIRECT as commonIndirect } from './common.js'
 import auth, { INDIRECT as authIndirect } from './auth.js'
 import browse, { INDIRECT as browseIndirect } from './browse.js'
 import account, { INDIRECT as accountIndirect } from './account.js'
+import requests, { INDIRECT as requestsIndirect } from './requests.js'
+import chat, { INDIRECT as chatIndirect } from './chat.js'
 
-export default { ...common, ...auth, ...browse, ...account }
+export default { ...common, ...auth, ...browse, ...account, ...requests, ...chat }
 
 // Used only by scripts/check-translations.mjs.
-export const INDIRECT = [...commonIndirect, ...authIndirect, ...browseIndirect, ...accountIndirect]
+export const INDIRECT = [...commonIndirect, ...authIndirect, ...browseIndirect, ...accountIndirect, ...requestsIndirect, ...chatIndirect]

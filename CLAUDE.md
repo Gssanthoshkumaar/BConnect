@@ -6,11 +6,14 @@ for the full technical picture.
 
 ## What this is
 
-B Connect is a blood-donation coordination web app for India (pilot stage).
-Patients' families find compatible donors and send requests to a verified
-partner hospital or blood bank; a partner coordinator arranges the match.
-Safety and privacy come before features: donor contact details are never shown
-in lists, and every privileged action is enforced by the database, not the UI.
+B Connect is a blood-donation web app for India (pilot stage). A member finds
+compatible donors and sends a request **directly to a donor** (person to
+person; hospital approval was removed by the owner on 2026-11-25). The donor
+accepts or declines; after acceptance both see each other's name, phone, email
+(and address only if that person allows it) and can chat. The donation itself
+happens at a licensed blood bank or hospital. Safety and privacy come before
+features: contact details are never shown in lists, and every privileged
+action is enforced by the database, not the UI.
 
 ## Commands
 
@@ -49,7 +52,9 @@ There is no TypeScript; ESLint is the static check.
   the art (Python, numpy + Pillow; dev only).
 - `src/lib/` pure logic and integrations:
   - `supabaseClient.js` (client + password-recovery flag), `auth.js` (context),
-  - `pilotApi.js` (RPCs and coordinator updates), `pilotWorkflow.js` (status labels),
+  - `p2pApi.js` (person-to-person requests, contacts, chat, blocks, reports,
+    `groupByPerson` for the chat-style notifications), `pilotApi.js`
+    (`newIdempotencyKey`; the old hospital RPC wrappers are unused),
   - `utils.js` (blood compatibility, IST formatting, `locateCity`, `friendlyError`,
     `safeStorage`, `PROFILE_COLUMNS`), `validation.js`, `locationData.js`,
   - `authProviders.js` (asks Supabase if Google sign-in is on), `routeTitles.js`,
@@ -58,23 +63,24 @@ There is no TypeScript; ESLint is the static check.
     loaded only when chosen), `accountApi.js` (data export, account deletion),
     `mfa.js` (authenticator-app two-step), `captcha.js` (Cloudflare Turnstile).
 - `src/data/` static content (partner hospitals list, Tamil/English quotes).
-- `supabase/migrations/` the only schema source of truth (7 files; the 7th,
-  `20261124150000_privacy_rights_and_mfa.sql`, awaits the owner's approval to apply).
+- `supabase/migrations/` the only schema source of truth (8 files, all
+  applied live). Hospital tables (`blood_requests`, partners, coordinators, …)
+  stay in the database, unused by the app.
   `supabase/supabase_all_in_one.sql` is the same final schema in one file.
   `supabase/legacy-sql/` is superseded — never run or extend it.
 - `scripts/` DB test harness, migration verifier, all-in-one equivalence test,
   translation checker, live smoke test (28 checks, rolled back).
 - `e2e/` Playwright tests and `fakeSupabase.js` (the fake backend they use).
-- `config/deployCheck.mjs` deployment checks shared by `vite.config.js` (on
-  Vercel) and `scripts/verify-vercel.mjs`.
-- `brand/` original logo art and video (not shipped). `public/` holds only the
-  optimised logos, favicon and robots.txt.
+- `config/deployCheck.mjs` deployment checks (Vercel build + `verify:vercel`).
+- `brand/` original art (not shipped); `public/` only logos, favicon, robots.txt.
 
 Routes: `/`, `/login`, `/register`, `/forgot-password`, `/reset-password`,
-`/dashboard`, `/find-blood`, `/request-blood`, `/request/:id`, `/donor/:id`,
-`/notifications`, `/profile`, `/settings`, `/coordinator`, `/partner-apply`,
-`/privacy`, `/terms`, `/safety`; `/donors` → `/find-blood`,
-`/requests` → `/dashboard#requests`. Signed-in-only routes use `ProtectedRoute`.
+`/dashboard`, `/find-blood`, `/request-blood`, `/donor/:id`, `/notifications`
+(chat-style list, one row per person, filter chips), `/messages/:personId`
+(requests, accept/decline, contacts and chat with one person), `/profile`,
+`/settings`, `/privacy`, `/terms`, `/safety`; `/donors` → `/find-blood`,
+`/requests` → `/dashboard#requests`; old `/request/:id`, `/coordinator`,
+`/partner-apply` → `/dashboard`. Signed-in-only routes use `ProtectedRoute`.
 
 ## Security rules (non-negotiable)
 
@@ -89,18 +95,25 @@ Routes: `/`, `/login`, `/register`, `/forgot-password`, `/reset-password`,
 - `SECURITY DEFINER` functions must `set search_path = public, pg_temp`, check
   `auth.uid()`, and revoke execute from `public, anon` (and from
   `authenticated` for trigger functions).
-- Requests are created only via `create_pilot_request` (validation, 5/hour rate
-  limit with advisory lock, idempotency key, consent in the same transaction).
-- Every coordinator check goes through `is_active_coordinator()`, which also
-  requires a two-step session (JWT `aal` = `aal2`). Never write a coordinator
-  policy or function without it.
+- Person-to-person requests change only through SECURITY DEFINER RPCs:
+  `send_donation_request` (listed donors only, no self, no duplicate open
+  request, ≤3 waiting, ≤5 per 24 h, advisory lock, idempotency key),
+  `respond_to_donation_request` (donor only, once), `cancel_donation_request`,
+  `send_donation_message` (accepted requests only, ≤20/min),
+  `set_user_block`, `report_user`. The browser has SELECT only on
+  `donation_requests`, `donation_messages`, `user_blocks`, `abuse_reports`.
+- Contact details come only from `get_donation_contacts(request_id)`: the
+  OTHER person's details, for an ACCEPTED request, address only if their
+  `share_address` is on. Never add phone/email/address to any list query.
+- Alerts are written only by the database (`p2p_notify`), with `kind`
+  (REQUEST, ACCEPTED, DECLINED, MESSAGE, GENERAL) and `actor_id`.
+- Legacy coordinator checks use `is_active_coordinator()` (needs `aal2`).
 - Accounts with an authenticator app get nothing from a password-only session:
   every user-data table has a restrictive `<table>_require_mfa` policy using
   `session_meets_mfa()`. A new user-data table needs the same policy.
 - `export_my_data()` / `delete_my_account()` serve the DPDP Act rights; deletion
-  refuses while a request or match is in progress or the user is a coordinator,
-  and never erases request history a partner has reviewed. Every SECURITY
-  DEFINER RPC callable by users must also check `session_meets_mfa()`.
+  waits while any request is open and never erases partner-reviewed history.
+  Every user-callable SECURITY DEFINER RPC checks `session_meets_mfa()`.
 - CAPTCHA (Turnstile) is on only when `VITE_TURNSTILE_SITE_KEY` is set; set it
   in Vercel before enabling CAPTCHA in Supabase Auth, or every sign-in fails.
   The CSP allows `challenges.cloudflare.com` for scripts and frames only.
@@ -180,9 +193,6 @@ Routes: `/`, `/login`, `/register`, `/forgot-password`, `/reset-password`,
 
 ## Useful context
 
-- Live Supabase project ref: `kkcwwbcmgvgmywsrvysj` (public identifier; keys are
-  in the owner's `.env`/hosting settings, never in the repo).
-- Google sign-in is off in Supabase until the owner adds a Google OAuth client;
-  the UI explains this instead of failing.
-- No verified partner is provisioned yet, so the request form shows a notice
-  and stays disabled — this is expected.
+- Live Supabase project ref: `kkcwwbcmgvgmywsrvysj` (keys never in the repo).
+- Google sign-in is off until the owner adds an OAuth client (the UI explains).
+

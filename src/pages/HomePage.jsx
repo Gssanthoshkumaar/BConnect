@@ -8,9 +8,9 @@ import QuoteCarousel from '../components/QuoteCarousel.jsx'
 
 // English keys; translated at render so a language switch updates them.
 const steps = [
-  ['Request', 'Tell a verified hospital what the patient needs.'],
-  ['Review', 'The hospital coordinator checks the request.'],
-  ['Match', 'A suitable donor is confirmed privately.'],
+  ['Find a donor', 'Search by blood group and city.'],
+  ['Send a request', 'The donor gets an alert and can accept or decline.'],
+  ['Connect', 'After they accept, you can call or chat and meet at a blood bank.'],
 ]
 
 export default function HomePage() {
@@ -39,13 +39,13 @@ export default function HomePage() {
       <section className="mx-auto max-w-3xl pt-2 text-center sm:pt-6">
         {/* This badge stays in English in every language, by the owner's choice. */}
         <p lang="en" className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-xs font-medium text-slate-700 shadow-card">
-          <ShieldCheck size={14} className="text-red-400" aria-hidden="true" /> Free · Verified hospitals · Private
+          <ShieldCheck size={14} className="text-red-400" aria-hidden="true" /> Free · Direct · Private
         </p>
         <h1 className="mt-4 text-3xl font-extrabold leading-tight tracking-tight text-slate-900 sm:text-5xl">
           {t('Find blood donors,')} <span className="text-red-600">{t('fast')}</span>
         </h1>
         <p className="mx-auto mt-3 max-w-xl text-base text-slate-600">
-          {t("Choose the patient's blood group to see compatible donors. Hospitals arrange the match, so no one's number is made public.")}
+          {t("Choose the patient's blood group to find compatible donors and ask them directly.")}
         </p>
 
         <form onSubmit={search} noValidate className="mt-6 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-card sm:p-6">
@@ -105,8 +105,8 @@ export default function HomePage() {
       <QuoteCarousel />
 
       <section aria-label={t('Get started')} className="mx-auto grid max-w-3xl gap-3 sm:grid-cols-2">
-        <ActionCard to={signedIn ? '/request-blood' : '/login'} icon={Droplet} title={t('Request blood')} text={t('Send a request to a verified hospital.')} primary />
-        <ActionCard to={signedIn ? '/profile' : '/register'} icon={UserPlus} title={signedIn ? t('Donor availability') : t('Become a donor')} text={signedIn ? t('Choose whether hospitals can find you.') : t('Register in a few minutes.')} />
+        <ActionCard to={signedIn ? '/request-blood' : '/login'} icon={Droplet} title={t('Request blood')} text={t('Ask a compatible donor directly.')} primary />
+        <ActionCard to={signedIn ? '/profile' : '/register'} icon={UserPlus} title={signedIn ? t('Donor availability') : t('Become a donor')} text={signedIn ? t('Choose whether people can send you requests.') : t('Register in a few minutes.')} />
       </section>
 
       <section aria-labelledby="how-heading" className="mx-auto max-w-3xl">

@@ -14,16 +14,14 @@ const TITLES = {
   '/notifications': 'Notifications',
   '/profile': 'Profile and availability',
   '/settings': 'Settings and help',
-  '/coordinator': 'Coordinator',
   '/privacy': 'Privacy and data use',
   '/terms': 'Pilot terms',
   '/safety': 'Emergency and eligibility guidance',
-  '/partner-apply': 'Partner application',
 }
 
 export function titleFor(pathname) {
   if (TITLES[pathname]) return TITLES[pathname]
-  if (pathname.startsWith('/request/')) return 'Request details'
+  if (pathname.startsWith('/messages/')) return 'Conversation'
   if (pathname.startsWith('/donor/')) return 'Donor entry'
   return 'Page not found'
 }

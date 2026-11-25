@@ -1,22 +1,22 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import RequestBloodPage from '../pages/RequestBloodPage.jsx'
 import ProfilePage from '../pages/ProfilePage.jsx'
 import { makeAuth, renderWithAuth } from './renderWithAuth.jsx'
 import { todayInIndia } from '../lib/utils.js'
 
-const soonDate = () => { const d = new Date(Date.now() + 2 * 86400000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+const soonDate = () => todayInIndia(new Date(Date.now() + 2 * 86400000))
 
-const mocks = vi.hoisted(() => ({ rpc: null, update: null, orgs: null }))
+const mocks = vi.hoisted(() => ({ rpc: null, update: null }))
 
 vi.mock('../lib/supabaseClient.js', () => {
-  const chain = (result) => {
+  const chain = () => {
     const builder = {
       select: () => builder,
       eq: () => builder,
-      order: () => Promise.resolve(result()),
+      order: () => Promise.resolve({ data: [], error: null }),
       update: (payload) => { mocks.update.payload = payload; return builder },
       single: () => Promise.resolve(mocks.update.result()),
     }
@@ -26,78 +26,161 @@ vi.mock('../lib/supabaseClient.js', () => {
     isSupabaseConfigured: true,
     supabase: {
       rpc: (...args) => mocks.rpc(...args),
-      from: (table) => (table === 'pilot_organizations' ? chain(() => mocks.orgs) : chain(() => ({}))),
+      from: () => chain(),
     },
   }
 })
 
 beforeEach(() => {
-  mocks.orgs = { data: [{ id: 'org-1', display_name: 'Verified Hospital', city: 'Chennai' }], error: null }
-  mocks.rpc = vi.fn().mockResolvedValue({ data: { id: 'req-9', required_by: '2030-01-01T10:00:00Z' }, error: null })
+  mocks.rpc = vi.fn().mockImplementation((fn, args) => Promise.resolve({ data: { id: `req-${args.p_donor_id}`, status: 'PENDING' }, error: null }))
   mocks.update = { payload: null, result: () => ({ data: { id: 'user-1', city: 'Madurai', additional_info: 'Weekends' }, error: null }) }
 })
 afterEach(cleanup)
 
-describe('emergency request form', () => {
-  it('announces validation errors and marks the invalid fields', async () => {
+// An A+ patient can receive from O-, O+, A- and A+.
+const donors = [
+  { id: 'd1', name: 'Donor One', blood_group: 'O-', city: 'Madurai', availability: 'Available', verified: false },
+  { id: 'd2', name: 'Donor Two', blood_group: 'A+', city: 'Chennai', availability: 'Available', verified: true },
+  { id: 'd3', name: 'Donor Three', blood_group: 'O+', city: 'Chennai', availability: 'Available', verified: false },
+  { id: 'd4', name: 'Donor Four', blood_group: 'A-', city: 'Salem', availability: 'Available', verified: false },
+  { id: 'd5', name: 'Donor Five', blood_group: 'B+', city: 'Chennai', availability: 'Available', verified: false },
+  { id: 'user-1', name: 'Asha K', blood_group: 'O+', city: 'Chennai', availability: 'Available', verified: false },
+]
+
+async function chooseDonors(user, names, auth = makeAuth({ donors })) {
+  renderWithAuth(<RequestBloodPage />, { auth, route: '/request-blood' })
+  await user.click(screen.getByRole('radio', { name: 'A+' }))
+  for (const name of names) await user.click(screen.getByRole('checkbox', { name: new RegExp(name) }))
+  await user.click(screen.getByRole('button', { name: 'Request selected donors' }))
+  return screen.getByRole('dialog')
+}
+
+async function fillDialog(user, dialog) {
+  await user.selectOptions(within(dialog).getByLabelText('City'), 'Chennai')
+  await user.selectOptions(within(dialog).getByLabelText('Hospital / blood bank'), 'Rajiv Gandhi Government General Hospital')
+  fireEvent.change(within(dialog).getByLabelText('Date needed'), { target: { value: soonDate() } })
+  await user.clear(within(dialog).getByLabelText(/units/i))
+  await user.type(within(dialog).getByLabelText(/units/i), '2')
+}
+
+describe('request blood page', () => {
+  it('lists only compatible donors, same city first, never yourself', async () => {
     const user = userEvent.setup()
-    renderWithAuth(<RequestBloodPage />)
-    await screen.findByRole('option', { name: /Verified Hospital/ })
-    await user.click(screen.getByRole('button', { name: /submit for coordinator review/i }))
-    expect(screen.getByRole('alert').textContent).toMatch(/fix the .*highlighted field/i)
-    const patient = screen.getByRole('textbox', { name: 'Patient reference' })
-    expect(patient.getAttribute('aria-invalid')).toBe('true')
-    expect(document.getElementById(patient.getAttribute('aria-describedby')).textContent).toMatch(/patient reference/i)
+    renderWithAuth(<RequestBloodPage />, { auth: makeAuth({ donors }), route: '/request-blood' })
+    expect(screen.queryAllByRole('checkbox')).toHaveLength(0)
+    expect(screen.getByLabelText('City where blood is needed').value).toBe('Chennai')
+    await user.click(screen.getByRole('radio', { name: 'A+' }))
+    const names = screen.getAllByRole('checkbox').map((box) => box.closest('label').textContent)
+    expect(names).toHaveLength(4)
+    expect(names[0]).toMatch(/Donor Two/)
+    expect(names[1]).toMatch(/Donor Three/)
+    expect(names.join()).not.toMatch(/Donor Five|Asha K/)
+  })
+
+  it('lets you choose at most 3 donors and disables donors you already asked', async () => {
+    const user = userEvent.setup()
+    const requests = [{ id: 'r1', requester_id: 'user-1', donor_id: 'd4', status: 'PENDING', created_at: '2026-11-24T10:00:00Z' }]
+    renderWithAuth(<RequestBloodPage />, { auth: makeAuth({ donors: [...donors, { id: 'd6', name: 'Donor Six', blood_group: 'O+', city: 'Chennai', availability: 'Available', verified: false }], requests }), route: '/request-blood' })
+    await user.click(screen.getByRole('radio', { name: 'A+' }))
+    expect(screen.getByRole('checkbox', { name: /Donor Four/ }).disabled).toBe(true)
+    expect(screen.getByRole('button', { name: 'Request selected donors' }).disabled).toBe(true)
+    for (const name of ['Donor One', 'Donor Two', 'Donor Three']) await user.click(screen.getByRole('checkbox', { name: new RegExp(name) }))
+    expect(screen.getByRole('checkbox', { name: /Donor Six/ }).disabled).toBe(true)
+    expect(screen.getByText(/3 of 3 chosen\. That is the most/)).toBeTruthy()
+    await user.click(screen.getByRole('checkbox', { name: /Donor One/ }))
+    expect(screen.getByRole('checkbox', { name: /Donor Six/ }).disabled).toBe(false)
+  })
+
+  it('opens the dialog with the chosen blood group and refuses an incomplete form', async () => {
+    const user = userEvent.setup()
+    const dialog = await chooseDonors(user, ['Donor Two'])
+    expect(dialog.getAttribute('aria-modal')).toBe('true')
+    expect(within(dialog).getByRole('heading', { name: 'Ask Donor Two for blood' })).toBeTruthy()
+    expect(dialog.getAttribute('aria-labelledby')).toBe(within(dialog).getByRole('heading').id)
+    expect(within(dialog).getByLabelText('Blood group needed').value).toBe('A+')
+    expect(document.activeElement).toBe(within(dialog).getByLabelText('Blood group needed'))
+    expect(within(dialog).getByText(/Never pay or accept money for blood/)).toBeTruthy()
+
+    await user.selectOptions(within(dialog).getByLabelText('City'), '')
+    await user.click(within(dialog).getByRole('button', { name: 'Send request' }))
+    expect(within(dialog).getByRole('alert').textContent).toMatch(/fix the 3 highlighted fields/i)
+    const date = within(dialog).getByLabelText('Date needed')
+    expect(date.getAttribute('aria-invalid')).toBe('true')
+    expect(document.getElementById(date.getAttribute('aria-describedby')).textContent).toBe('Choose the date.')
+    expect(within(dialog).getByLabelText('City').getAttribute('aria-invalid')).toBe('true')
+    expect(document.activeElement).toBe(within(dialog).getByLabelText('City'))
     expect(mocks.rpc).not.toHaveBeenCalled()
   })
 
-  it('submits a typed deadline through the atomic RPC and refreshes the request list', async () => {
+  it('sends one request per donor with the IST deadline and refreshes the lists', async () => {
     const user = userEvent.setup()
     const refreshRequests = vi.fn()
-    renderWithAuth(<RequestBloodPage />, { auth: makeAuth({ refreshRequests }) })
-    await screen.findByRole('option', { name: /Verified Hospital/ })
+    const dialog = await chooseDonors(user, ['Donor Two', 'Donor Three'], makeAuth({ donors, refreshRequests }))
+    expect(within(dialog).getByText('To: Donor Two, Donor Three')).toBeTruthy()
+    await fillDialog(user, dialog)
+    await user.type(within(dialog).getByLabelText('Message (optional)'), 'Ward 4')
+    expect(within(dialog).getByText('6 of 500 characters')).toBeTruthy()
+    await user.click(within(dialog).getByRole('button', { name: 'Send 2 requests' }))
 
-    await user.selectOptions(screen.getByLabelText('City'), 'Chennai')
-    fireEvent.change(screen.getByLabelText('Date'), { target: { value: soonDate() } })
-    await user.type(screen.getByLabelText('Patient reference'), 'AK')
-    await user.clear(screen.getByLabelText(/units/i))
-    await user.type(screen.getByLabelText(/units/i), '3')
-    await user.click(screen.getByRole('checkbox'))
-    await user.click(screen.getByRole('button', { name: /submit for coordinator review/i }))
+    await waitFor(() => expect(mocks.rpc).toHaveBeenCalledTimes(2))
+    const calls = mocks.rpc.mock.calls
+    expect(calls.map(([fn]) => fn)).toEqual(['send_donation_request', 'send_donation_request'])
+    expect(calls.map(([, args]) => args.p_donor_id)).toEqual(['d2', 'd3'])
+    for (const [, args] of calls) {
+      expect(args).toMatchObject({ p_blood_group: 'A+', p_units: 2, p_hospital_name: 'Rajiv Gandhi Government General Hospital', p_city: 'Chennai', p_message: 'Ward 4' })
+      expect(new Date(args.p_needed_by).toISOString()).toBe(args.p_needed_by)
+      // The chosen date is an India date, whatever the test machine's time zone.
+      expect(todayInIndia(new Date(args.p_needed_by))).toBe(soonDate())
+    }
+    expect(calls[0][1].p_idempotency_key).not.toBe(calls[1][1].p_idempotency_key)
 
-    await waitFor(() => expect(mocks.rpc).toHaveBeenCalledTimes(1))
-    const [fn, args] = mocks.rpc.mock.calls[0]
-    expect(fn).toBe('create_pilot_request')
-    expect(args.p_units).toBe(3)
-    expect(args.p_partner_organization_id).toBe('org-1')
-    expect(args.p_hospital_name).toBe('Rajiv Gandhi Government General Hospital')
-    expect(new Date(args.p_required_by).toISOString()).toBe(args.p_required_by)
-    // The chosen date is an India date, whatever the test machine's time zone.
-    expect(todayInIndia(new Date(args.p_required_by))).toBe(soonDate())
-    expect(args).not.toHaveProperty('required_date')
-    expect((await screen.findByRole('status')).textContent).toMatch(/submitted for verified coordinator review/i)
+    const status = await within(dialog).findByRole('status')
+    expect(status.textContent).toMatch(/Request sent to Donor Two\. You will get an alert when they answer\./)
+    expect(status.textContent).toMatch(/Request sent to Donor Three/)
+    expect(within(dialog).getByRole('link', { name: 'Open alerts' }).getAttribute('href')).toBe('/notifications')
     expect(refreshRequests).toHaveBeenCalled()
   })
 
-  it('shows the database message when the server rejects a request', async () => {
-    mocks.rpc = vi.fn().mockResolvedValue({ data: null, error: { code: '54000', message: 'Too many requests in the last hour. Contact the hospital directly.' } })
+  it('reports each donor and retries only the failed one with the same key', async () => {
+    mocks.rpc = vi.fn()
+      .mockResolvedValueOnce({ data: { id: 'req-1' }, error: null })
+      .mockResolvedValueOnce({ data: null, error: { code: '54000', message: 'Too many requests are waiting for an answer. Wait for a reply or cancel one.' } })
+      .mockResolvedValueOnce({ data: { id: 'req-2' }, error: null })
     const user = userEvent.setup()
-    vi.spyOn(console, 'error').mockImplementation(() => {})
-    renderWithAuth(<RequestBloodPage />)
-    await screen.findByRole('option', { name: /Verified Hospital/ })
-    await user.selectOptions(screen.getByLabelText('City'), 'Chennai')
-    fireEvent.change(screen.getByLabelText('Date'), { target: { value: soonDate() } })
-    await user.type(screen.getByLabelText('Patient reference'), 'AK')
-    await user.click(screen.getByRole('checkbox'))
-    await user.click(screen.getByRole('button', { name: /submit for coordinator review/i }))
-    expect((await screen.findByRole('alert')).textContent).toMatch(/too many requests/i)
+    const dialog = await chooseDonors(user, ['Donor Two', 'Donor Three'])
+    await fillDialog(user, dialog)
+    await user.click(within(dialog).getByRole('button', { name: 'Send 2 requests' }))
+
+    const report = await within(dialog).findByRole('alert')
+    expect(report.textContent).toMatch(/Request sent to Donor Two/)
+    expect(report.textContent).toMatch(/Not sent to Donor Three: Too many requests are waiting/)
+    await user.click(within(dialog).getByRole('button', { name: 'Try again' }))
+
+    await waitFor(() => expect(mocks.rpc).toHaveBeenCalledTimes(3))
+    const [first, second, retry] = mocks.rpc.mock.calls.map(([, args]) => args)
+    expect(first.p_donor_id).toBe('d2')
+    expect(retry.p_donor_id).toBe('d3')
+    expect(retry.p_idempotency_key).toBe(second.p_idempotency_key)
+    expect((await within(dialog).findByRole('status')).textContent).toMatch(/Request sent to Donor Three/)
   })
 
-  it('warns up front when no verified partner exists', async () => {
-    mocks.orgs = { data: [], error: null }
-    renderWithAuth(<RequestBloodPage />)
-    expect((await screen.findByRole('alert')).textContent).toMatch(/no verified partner/i)
-    expect(screen.getByRole('button', { name: /submit for coordinator review/i }).disabled).toBe(true)
+  it('closes on Escape and gives focus back to the button that opened it', async () => {
+    const user = userEvent.setup()
+    await chooseDonors(user, ['Donor Two'])
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Request selected donors' }))
+  })
+
+  it('keeps Tab inside the dialog', async () => {
+    const user = userEvent.setup()
+    const dialog = await chooseDonors(user, ['Donor Two'])
+    within(dialog).getByRole('button', { name: 'Send request' }).focus()
+    await user.tab()
+    expect(dialog.contains(document.activeElement)).toBe(true)
+    expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Close' }))
+    await user.tab({ shift: true })
+    expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Send request' }))
   })
 })
 

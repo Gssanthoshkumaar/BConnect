@@ -25,32 +25,6 @@ export function normalisePhone(value = '') {
   return value.replace(/[\s()-]/g, '')
 }
 
-export function validateEmergencyRequest(input, now = new Date()) {
-  const errors = {}
-  const requiredAt = new Date(input.requiredAt)
-  const units = Number(input.units ?? 1)
-  const patientName = input.patientName?.trim() || ''
-  const hospitalName = input.hospitalName?.trim() || ''
-  const city = input.city?.trim() || ''
-
-  if (!patientName) errors.patientName = 'Enter the patient reference.'
-  else if (patientName.length > 80) errors.patientName = 'Keep the patient reference under 80 characters.'
-  if (!isValidBloodGroup(input.bloodGroup)) errors.bloodGroup = 'Choose a blood group.'
-  if (!Number.isInteger(units) || units < 1 || units > 10) errors.units = 'Units must be a whole number from 1 to 10.'
-  if (hospitalName.length < 2) errors.hospitalName = 'Enter the hospital or blood-bank name.'
-  else if (hospitalName.length > 160) errors.hospitalName = 'Keep the hospital name under 160 characters.'
-  if (city.length < 2) errors.city = 'Choose the city.'
-  if (input.notes && input.notes.length > 500) errors.notes = 'Keep coordination notes under 500 characters.'
-  const latest = new Date(now.getTime() + MAX_DEADLINE_DAYS * 24 * 60 * 60 * 1000)
-  if (!input.requiredAt || Number.isNaN(requiredAt.getTime()) || requiredAt <= now) {
-    errors.requiredAt = 'Choose a future required date and time.'
-  } else if (requiredAt > latest) {
-    errors.requiredAt = `Choose a required date within the next ${MAX_DEADLINE_DAYS} days.`
-  }
-
-  return { valid: Object.keys(errors).length === 0, errors }
-}
-
 function ageOn(dateOfBirth, now) {
   const dob = new Date(`${dateOfBirth}T00:00:00`)
   if (Number.isNaN(dob.getTime())) return null
@@ -84,19 +58,6 @@ export function validateRegistrationStep(step, form, now = new Date()) {
     }
   }
   if (step === 4 && !form.acceptTerms) return 'Confirm the pilot terms and privacy notice to continue.'
-  return ''
-}
-
-// Mirrors organization_applications_field_limits in the database.
-export const partnerFieldLimits = { legalName: [2, 160], publicName: [2, 120], city: [2, 80], registrationReference: [3, 80] }
-export const partnerFieldLabels = { legalName: 'Legal organization name', publicName: 'Public name', city: 'City', registrationReference: 'Registration or licence reference' }
-
-export function validatePartnerApplication(form) {
-  for (const [key, [min, max]] of Object.entries(partnerFieldLimits)) {
-    const length = (form[key] || '').trim().length
-    if (length < min || length > max) return `${partnerFieldLabels[key]} must be ${min}–${max} characters.`
-  }
-  if (!form.attestation) return 'Confirm the attestation before submitting.'
   return ''
 }
 

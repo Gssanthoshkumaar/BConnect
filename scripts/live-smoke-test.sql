@@ -41,6 +41,7 @@ declare
   key constant uuid := 'e2e00000-0000-4000-8000-0000000000b1';
   req public.blood_requests;
   req2 public.blood_requests;
+  p2p public.donation_requests;
   n integer;
   v text;
 begin
@@ -166,14 +167,39 @@ begin
   -- Privacy rights: export, refusal while a request is open, and erasure.
   perform pg_temp.e2e_as(requester::text);
   select public.export_my_data() ->> 'format' into v;
-  perform pg_temp.e2e_check('26_export_my_data', v = 'b-connect-export-v1', v);
+  perform pg_temp.e2e_check('26_export_my_data', v = 'b-connect-export-v2', v);
   begin
     perform public.delete_my_account();
     perform pg_temp.e2e_check('27_delete_refused_while_request_open', false, 'deleted');
   exception when others then
     perform pg_temp.e2e_check('27_delete_refused_while_request_open', sqlerrm like '%request in progress%', sqlerrm);
   end;
+  -- Person-to-person: the requester asks the (listed) donor directly.
+  execute 'reset role';
+  update public.profiles set availability = 'Available', blood_group = 'O-', share_address = false where id = donor;
+  perform pg_temp.e2e_as(requester::text);
+  select * into p2p from public.send_donation_request(donor, 'O-', 1, 'E2E Blood Bank', 'Chennai', now() + interval '1 day', 'e2e', null);
+  perform pg_temp.e2e_check('29_p2p_request_pending', p2p.status = 'PENDING', coalesce(p2p.status, 'null'));
+  begin
+    perform * from public.get_donation_contacts(p2p.id);
+    perform pg_temp.e2e_check('30_p2p_no_contacts_before_accept', false, 'contacts shown');
+  exception when others then
+    perform pg_temp.e2e_check('30_p2p_no_contacts_before_accept', sqlerrm like '%after the donor accepts%', sqlerrm);
+  end;
   perform pg_temp.e2e_as(donor::text);
+  perform public.respond_to_donation_request(p2p.id, true);
+  perform public.send_donation_message(p2p.id, 'e2e hello');
+  perform pg_temp.e2e_as(requester::text);
+  select count(*) into n from public.get_donation_contacts(p2p.id);
+  perform pg_temp.e2e_check('31_p2p_contacts_after_accept', n = 1, n::text);
+  select count(*) into n from public.donation_messages where request_id = p2p.id;
+  perform pg_temp.e2e_check('32_p2p_chat_visible_to_participant', n = 1, n::text);
+  perform pg_temp.e2e_as('e2e00000-0000-4000-8000-000000000003', 'aal2');
+  select count(*) into n from public.donation_messages where request_id = p2p.id;
+  perform pg_temp.e2e_check('33_p2p_chat_hidden_from_others', n = 0, n::text);
+
+  perform pg_temp.e2e_as(donor::text);
+  perform public.cancel_donation_request(p2p.id);
   perform public.delete_my_account();
   execute 'reset role';
   select count(*) into n from auth.users where id = donor;
@@ -196,7 +222,8 @@ from unnest(array[
   '19_donor_cannot_see_others_notifications', '20_review_time_from_db_clock', '21_self_edit_clears_verification',
   '22_applicant_cannot_set_review_fields', '23_expired_contact_release_hidden', '24_new_profiles_default_unlisted',
   '25_coordinator_needs_two_step', '26_export_my_data', '27_delete_refused_while_request_open',
-  '28_delete_my_account_erases_identity'
+  '28_delete_my_account_erases_identity', '29_p2p_request_pending', '30_p2p_no_contacts_before_accept',
+  '31_p2p_contacts_after_accept', '32_p2p_chat_visible_to_participant', '33_p2p_chat_hidden_from_others'
 ]) as name;
 
 rollback;

@@ -72,7 +72,7 @@ procedure. If the two ever disagree, the stricter rule wins.
 | Schema parity | PGlite | `scripts/test-all-in-one.mjs` | Single file == migrations, re-runnable |
 | Translations | Node | `scripts/check-translations.mjs` | Every `t('…')` has Tamil; nothing unused |
 | Browser (end to end) | Playwright | `e2e/*.spec.js` | Real flows on the production build at 1280×610 and 375×667, fake Supabase |
-| Live (read-only) | SQL editor | `scripts/live-smoke-test.sql` | Ends in ROLLBACK; 28 checks |
+| Live (read-only) | SQL editor | `scripts/live-smoke-test.sql` | Ends in ROLLBACK; 33 checks |
 
 Rules for tests:
 - Mock `../lib/supabaseClient.js` and `../lib/authProviders.js`; tests must
@@ -131,13 +131,13 @@ Rules for tests:
   fine for diagnosis; anything that writes needs approval.
 - Google sign-in is disabled in Supabase until the owner adds an OAuth client;
   `GoogleButton` checks `/auth/v1/settings` and explains this.
-- No verified partner exists yet; the request form intentionally stays
-  disabled with a notice.
+- Since 2026-11-25 requests are person to person (owner's decision): no
+  hospital approval. The hospital tables and `create_pilot_request` remain in
+  the database but nothing in the app uses them.
 - `brand/` holds original artwork (not shipped); `public/` must stay small.
-- Migration 7 (`20261124150000_privacy_rights_and_mfa.sql`: data export,
-  account deletion, two-step enforcement) is in the repo but not yet applied
-  to the live project; it needs the owner's approval. Until then, Download
-  and Delete in Settings return an error on the live site.
+- All 8 migrations are applied live (7 and 8 on 2026-11-25 through the
+  dashboard SQL editor, recorded in `supabase_migrations.schema_migrations`;
+  live smoke test 33 / 33). New migrations still need the owner's approval.
 - The GitHub repo is linked to the owner's Vercel project (Hobby plan), which
   only deploys commits by its own members; see `docs/DEPLOY-VERCEL.md`.
 - The owner decides the language rules: sign-in pages, the header tagline and

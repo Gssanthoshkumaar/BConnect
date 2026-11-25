@@ -36,12 +36,10 @@ export default {
   'Reset password': 'கடவுச்சொல்லை மீட்டமை',
   'Profile and availability': 'சுயவிவரம் மற்றும் கிடைக்கும் நிலை',
   'Settings and help': 'அமைப்புகள் மற்றும் உதவி',
-  'Coordinator': 'ஒருங்கிணைப்பாளர்',
   'Privacy and data use': 'தனியுரிமை மற்றும் தரவுப் பயன்பாடு',
   'Pilot terms': 'முன்னோட்ட விதிமுறைகள்',
   'Emergency and eligibility guidance': 'அவசர நிலை மற்றும் தகுதி வழிகாட்டல்',
-  'Partner application': 'கூட்டாளர் விண்ணப்பம்',
-  'Request details': 'கோரிக்கை விவரங்கள்',
+  'Conversation': 'உரையாடல்',
   'Donor entry': 'கொடையாளர் பதிவு',
   'Page not found': 'பக்கம் கிடைக்கவில்லை',
 
@@ -74,8 +72,8 @@ export const INDIRECT = [
   'Home', 'Find blood', 'Dashboard', 'Request', 'Account',
   // Browser-tab titles (src/lib/routeTitles.js)
   'Find blood donors, fast', 'Sign in', 'Create account', 'Forgot password', 'Reset password', 'Notifications',
-  'Profile and availability', 'Settings and help', 'Coordinator', 'Privacy and data use', 'Pilot terms',
-  'Emergency and eligibility guidance', 'Partner application', 'Request details', 'Donor entry', 'Page not found',
+  'Profile and availability', 'Settings and help', 'Privacy and data use', 'Pilot terms',
+  'Emergency and eligibility guidance', 'Conversation', 'Donor entry', 'Page not found',
   'Request blood', 'Help & safety',
   // friendlyError() in src/lib/utils.js
   'Something went wrong. Please try again.', 'You appear to be offline. Check your connection and try again.',

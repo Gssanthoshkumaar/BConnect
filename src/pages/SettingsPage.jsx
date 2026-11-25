@@ -4,6 +4,7 @@ import { Bell, ChevronRight, FileText, Languages, LifeBuoy, LogOut, MapPin, Phon
 import { AuthContext } from '../lib/auth.js'
 import YourDataSettings from '../components/YourDataSettings.jsx'
 import TwoStepSettings from '../components/TwoStepSettings.jsx'
+import SharingSettings from '../components/SharingSettings.jsx'
 import LanguageSwitch from '../components/LanguageSwitch.jsx'
 import { useT } from '../lib/i18n.js'
 
@@ -40,7 +41,7 @@ export default function SettingsPage() {
       <div>
         <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">{t('Settings')}</h1>
         <p className="mt-1 text-sm text-slate-600">
-          {fillSlots(t('Alerts, location, your data and help. Donor availability is on your {profile}.'), {
+          {fillSlots(t('Alerts, location, contact sharing, your data and help. Donor availability is on your {profile}.'), {
             profile: <Link to="/profile" className="font-semibold text-red-700 underline">{t('profile')}</Link>,
           })}
         </p>
@@ -81,6 +82,8 @@ export default function SettingsPage() {
         </Row>
       </section>
 
+      <SharingSettings />
+
       <TwoStepSettings />
 
       <YourDataSettings />
@@ -100,7 +103,7 @@ export default function SettingsPage() {
         <nav aria-label={t('Help topics')} className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-card">
           <HelpLink to="/safety" icon={ShieldCheck} title={t('Emergency and eligibility guidance')} text={t('Who can donate and what to do in an emergency (English / தமிழ்)')} />
           <HelpLink to="/privacy" icon={FileText} title={t('Privacy and data use')} text={t('What we store and who can see it')} />
-          <HelpLink to="/terms" icon={FileText} title={t('Pilot terms')} text={t('How the coordinator-led pilot works')} />
+          <HelpLink to="/terms" icon={FileText} title={t('Pilot terms')} text={t('How B Connect works and the rules for using it')} />
         </nav>
       </section>
     </div>

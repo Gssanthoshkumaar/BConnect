@@ -70,6 +70,23 @@ const migrations = [
     ],
     forbidden: ['using (true)', 'grant all', 'to anon', 'drop policy', 'drop table'],
   },
+  {
+    file: 'supabase/migrations/20261125100000_person_to_person_requests.sql',
+    required: [
+      'function public.send_donation_request(',
+      'function public.respond_to_donation_request(',
+      'function public.get_donation_contacts(',
+      'function public.send_donation_message(',
+      'public.session_meets_mfa()',
+      'pg_advisory_xact_lock',
+      'revoke insert, update, delete on public.donation_requests from authenticated',
+      'revoke all on function public.p2p_notify(uuid, text, text, text, uuid, uuid) from public, anon, authenticated',
+      'case when p.share_address then p.address_line1 else null end',
+      'set search_path = public, pg_temp',
+      'enable row level security',
+    ],
+    forbidden: ['using (true)', 'grant all', 'drop policy', 'drop table', 'grant insert on public.donation_messages'],
+  },
 ]
 
 const files = await readdir('supabase/migrations')

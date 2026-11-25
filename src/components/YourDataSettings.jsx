@@ -106,7 +106,7 @@ export default function YourDataSettings() {
         {confirming ? (
           <form onSubmit={erase} className="mt-4 space-y-3 rounded-xl bg-red-50 p-4" noValidate>
             <p className="text-sm text-red-900">
-              {t('A request still in progress, or a current donor match, must be closed by the partner coordinator first.')}
+              {t('Close any request that is still waiting or accepted first.')}
             </p>
             <div>
               <label htmlFor="delete-confirm" className="block text-sm font-medium text-slate-900">{t('Type {word} to confirm', { word: DELETE_CONFIRMATION })}</label>

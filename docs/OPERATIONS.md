@@ -18,13 +18,19 @@
 
 The migration is intentionally not applied automatically by this repository because it changes the hosted database's authorization boundary.
 
-### Migration 7: privacy rights and coordinator two-step login
+### Migration 7: privacy rights and coordinator two-step login (applied 2026-11-25)
 
 `20261124150000_privacy_rights_and_mfa.sql` adds `export_my_data()`, `delete_my_account()`, `is_active_coordinator()` and `session_meets_mfa()`. It makes every coordinator policy and check require a two-step session (`aal2`), and adds a restrictive policy on every user-data table so that an account with an authenticator app can do nothing with its password alone (accounts without two-step are unaffected). Before applying it with the owner's approval:
 
 1. Make sure each coordinator has set up two-step verification in Settings (or will right after), because their queue is hidden until they do.
 2. Deploy the matching frontend at the same time (it shows the two-step setup screen to coordinators).
 3. Apply, then run `scripts/live-smoke-test.sql`; checks 25–28 cover the new rules (it ends in ROLLBACK).
+
+### Migration 8: person-to-person requests (applied 2026-11-25)
+
+`20261125100000_person_to_person_requests.sql` replaces hospital approval with direct requests (owner's decision, 2026-11-25). Apply it **after** migration 7 and together with the matching front end, then run `scripts/live-smoke-test.sql` (checks 29–33 cover requests, contacts and chat; it ends in ROLLBACK). It adds columns to `profiles`, `donation_requests` and `notifications`, three tables (`donation_messages`, `user_blocks`, `abuse_reports`) and ten functions; nothing is dropped.
+
+**Reports.** Members can report each other; review them in the SQL editor with `select * from public.abuse_reports order by created_at desc;`. For payment offers or harassment, suspend the account in Supabase Auth.
 
 ## Privacy requests and two-step resets
 

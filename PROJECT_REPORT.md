@@ -1,6 +1,6 @@
 # B Connect — Project Report
 
-**Version:** 0.1.0 (pilot) · **Report date:** 2026-11-24
+**Version:** 0.1.0 (pilot) · **Report date:** 2026-11-25
 **Live database:** Supabase project `kkcwwbcmgvgmywsrvysj` (PostgreSQL 17.12)
 
 ---
@@ -8,25 +8,29 @@
 ## 1. Overview and objectives
 
 B Connect is a web application that helps people in India find blood donors
-quickly and safely. It is built as a **coordinator-led pilot**: instead of
-publishing donor phone numbers (which invites spam and misuse), requests go to
-a **verified partner hospital or blood bank**, whose coordinators review the
-request, confirm a donor's eligibility, and only then release contact details
-to the two parties.
+quickly and safely. Since 25 Nov 2026 it works **person to person** (the
+owner's decision, replacing the earlier hospital-approval model): a member
+finds compatible donors and asks one directly; the donor accepts or declines;
+only after acceptance do the two people see each other's name, phone and email
+(address only if its owner allows it) and chat to arrange the donation at a
+licensed blood bank or hospital. Donor phone numbers are never published in
+lists.
 
 Objectives:
 
 1. **Speed** — a family can see compatible donors and send a request in
    minutes, from any phone, on slow networks.
-2. **Safety** — correct blood-group compatibility; medical eligibility is
-   always confirmed by a partner, never by the app.
+2. **Safety** — correct blood-group compatibility; eligibility is checked by
+   the blood bank or hospital on the day, never by the app; limits, blocking
+   and reporting curb misuse; paying for blood is banned.
 3. **Privacy** — donors opt in, appear under a pseudonym, and keep their
    contact details hidden until a match is approved; everyone can download or
    erase their own data (DPDP Act 2023).
 4. **Accessibility** — usable by everyone in India: mobile-first, simple
    language, English and Tamil interface, screen-reader and keyboard friendly.
-5. **Trust** — every privileged rule is enforced in the database, audited and
-   tested; coordinators must use two-step verification.
+5. **Trust** — every privileged rule is enforced in the database and tested
+   as real users; accounts with two-step verification are protected even if
+   their password leaks.
 
 B Connect is **not an emergency service**; the app points to 112/108 throughout.
 
@@ -66,18 +70,19 @@ Browser (React SPA)
   ├─ ErrorBoundary (crash screen, resets on navigation)
   ├─ Pages (lazy) ── PageShell (header, nav, emergency strip, footer, bottom bar)
   ├─ supabase-js ──► Supabase Auth   (password, reset, TOTP two-step, OAuth, CAPTCHA)
-  │              ──► PostgREST       (tables under RLS, 4 RPCs)
+  │              ──► PostgREST       (tables under RLS; request, contact, chat,
+  │                                   block, report, export and delete RPCs)
   │              ──► Realtime        (notifications INSERT for the signed-in user)
   ├─ Turnstile ───► challenges.cloudflare.com (only when a site key is set)
   └─ fetch ──────► OpenStreetMap Nominatim (reverse geocode city, optional)
 Supabase Postgres
-  ├─ 14 tables, RLS on all, column-level grants, 32 policies
-  │  (21 access rules + 11 restrictive two-step rules)
-  ├─ 16 functions (4 RPCs, 2 access helpers, 10 trigger/helper functions)
+  ├─ 17 tables, RLS on all, column-level grants, 38 policies
+  │  (24 access rules + 14 restrictive two-step rules)
+  ├─ 26 functions (11 RPCs, 5 access/notify helpers, 10 trigger/helper functions)
   └─ 8 triggers (directory sync, email binding, verification reset,
      transition guard, rate limit, timestamps, audit log, application cap)
-Partner operations (server-side, service role): provisioning partners,
-coordinators, eligibility reviews, match approvals, notifications.
+Hospital tables from the earlier model (partners, coordinators, eligibility,
+matches, blood_requests) remain in the database, unused by the app.
 ```
 
 ### Folder structure
@@ -130,13 +135,19 @@ About 6,900 lines of application code (JS/JSX, excluding tests) and a
   an icon-only bottom bar with a raised Request button, and a footer with the
   links in a two-column grid. Every page sets its own tab title.
 - **Pages** — Home (blood-group search), Find blood (compatibility counts,
-  city and partner-reviewed filters, pages of 60), Request blood (IST
-  deadline, verified partner, consent), Dashboard (requests and timeline),
-  Notifications, Profile (directory opt-in, location), Settings (alerts,
-  city, language, two-step verification, your data, help & safety),
-  Coordinator workspace (requires two-step), Partner application, Legal pages
-  (Privacy, Terms, Safety with blood-compatibility guide),
-  Login/Register/Forgot/Reset (shared card), 404.
+  filters, a Request button on every donor), Request blood (pick up to 3
+  compatible donors), Dashboard (requests sent and received), Notifications
+  (one row per person, filter chips: All, Requests, Accepted, Declined,
+  Messages, General), Conversation `/messages/:personId` (request cards,
+  Accept/Decline, contact card, live chat, block and report), Profile,
+  Settings (alerts, city, language, contact sharing, blocked people,
+  two-step verification, your data, help & safety), Legal pages,
+  Login/Register/Forgot/Reset (shared card), 404. Old hospital addresses
+  (`/coordinator`, `/partner-apply`, `/request/:id`) redirect to the dashboard.
+- **Request dialog** — accessible modal (bottom sheet on phones): blood group,
+  units, city and hospital/blood bank, IST date and time, optional message,
+  safety note; sends to each chosen donor with its own idempotency key and
+  reports per donor.
 - **Sign-in card** — pointillist artwork (three paintings: login, register,
   recovery; AVIF/WebP at 1x and 2x, never downloaded on phones) beside the
   form, on a soft neutral blended background. Fits 360×640 to 1920×1080
@@ -164,18 +175,21 @@ About 6,900 lines of application code (JS/JSX, excluding tests) and a
 | --- | --- | --- |
 | `profiles` | Each user's private profile (name, phone, blood group, DOB, city, availability) | Own row only; insert/update of safe columns |
 | `donor_directory` | Pseudonymous projection of opted-in donors (no contact data) | Available donors + own entry; 8 safe columns |
-| `blood_requests` | Emergency requests with status workflow | Requester + two-step-verified partner coordinators read; coordinators update workflow columns |
+| `blood_requests` *(legacy, unused)* | Emergency requests with status workflow | Requester + two-step-verified partner coordinators read; coordinators update workflow columns |
 | `notifications` | In-app alerts | Own alerts; may mark read |
 | `donation_history` | Donation records | Own records, read-only |
-| `donation_requests` | Earlier direct-request model | Participants, read-only |
-| `pilot_organizations` | Partner hospitals / blood banks | Verified partners, read-only |
-| `organization_applications` | Applications to become a partner | Own applications; insert form fields only |
-| `coordinator_memberships` | Which users coordinate which partner | Own memberships, read-only |
-| `request_consents` | Consent captured with each request | Own consents, read-only |
-| `donor_eligibility_reviews` | Partner eligibility decisions | None (server only) |
-| `match_approvals` | Approved donor ↔ request matches | None (server only) |
-| `contact_releases` | Phone numbers released after a match | The two parties, until expiry |
-| `request_audit_log` | Append-only history of request changes | Requester and partner coordinators |
+| `donation_requests` | Person-to-person requests (requester, donor, need, status) | The two people, read-only; changed only by RPCs |
+| `donation_messages` | Chat for accepted requests | The two people, read-only; written by `send_donation_message` |
+| `user_blocks` | Who blocked whom | Own blocks, read-only; written by `set_user_block` |
+| `abuse_reports` | Reports of misuse | Own reports, read-only; written by `report_user` |
+| `pilot_organizations` *(legacy, unused)* | Partner hospitals / blood banks | Verified partners, read-only |
+| `organization_applications` *(legacy, unused)* | Applications to become a partner | Own applications; insert form fields only |
+| `coordinator_memberships` *(legacy, unused)* | Which users coordinate which partner | Own memberships, read-only |
+| `request_consents` *(legacy, unused)* | Consent captured with each request | Own consents, read-only |
+| `donor_eligibility_reviews` *(legacy, unused)* | Partner eligibility decisions | None (server only) |
+| `match_approvals` *(legacy, unused)* | Approved donor ↔ request matches | None (server only) |
+| `contact_releases` *(legacy, unused)* | Phone numbers released after a match | The two parties, until expiry |
+| `request_audit_log` *(legacy, unused)* | Append-only history of request changes | Requester and partner coordinators |
 
 Every user-data table also has a restrictive `<table>_require_mfa` policy: an
 account with a verified authenticator app gets no rows from a password-only
@@ -185,11 +199,18 @@ session.
 
 | Function | Kind | Role |
 | --- | --- | --- |
-| `create_pilot_request(...)` | RPC (authenticated) | Two-step check, validates every field, 5/hour limit, 10-minute duplicate check, idempotency key, writes consent + request atomically |
-| `coordinator_match_ready(uuid)` | RPC (authenticated) | Tells a coordinator whether protected approvals exist |
+| `create_pilot_request(...)` | RPC (legacy, unused) | Two-step check, validates every field, 5/hour limit, 10-minute duplicate check, idempotency key, writes consent + request atomically |
+| `coordinator_match_ready(uuid)` | RPC (legacy, unused) | Tells a coordinator whether protected approvals exist |
 | `export_my_data()` | RPC (authenticated) | Everything held about the user as JSON (never the other party's phone) |
-| `delete_my_account()` | RPC (authenticated) | Erases the user; refuses while a request or match is in progress, the user is an active coordinator, or a partner has reviewed one of their requests (that history is kept) |
-| `is_active_coordinator(uuid)` | Access helper | Active membership **and** a two-step (`aal2`) session |
+| `delete_my_account()` | RPC (authenticated) | Erases the user; refuses while any request (direct or legacy) is open or a match is in progress, the user is an active coordinator, or a partner has reviewed one of their requests (that history is kept) |
+| `send_donation_request(...)` | RPC (authenticated) | Listed donor only, no self, no duplicate open request, ≤3 waiting and ≤5 per 24 h (advisory lock), idempotency key; alerts the donor |
+| `respond_to_donation_request(uuid, bool)` | RPC (authenticated) | Donor only, once; alerts the requester |
+| `cancel_donation_request(uuid)` | RPC (authenticated) | Either person closes an open request |
+| `get_donation_contacts(uuid)` | RPC (authenticated) | The other person's name, phone, email, city, address (if shared) — accepted requests only |
+| `send_donation_message(uuid, text)` | RPC (authenticated) | Accepted requests only, ≤1000 characters, ≤20 per minute; alerts the other person |
+| `set_user_block(uuid, bool)` / `report_user(uuid, uuid, text)` | RPC (authenticated) | Block (closes open requests) / report misuse |
+| `p2p_caller()`, `p2p_is_blocked()`, `p2p_notify()` | Helpers (not callable) | Sign-in + two-step check, block check, typed alerts |
+| `is_active_coordinator(uuid)` | Access helper (legacy) | Active membership **and** a two-step (`aal2`) session |
 | `session_meets_mfa()` | Access helper | False for a password-only session of an account with two-step |
 | `is_valid_blood_group(text)` | Helper | The eight ABO/Rh groups |
 | `sync_donor_directory_from_profile` | Trigger | Keeps the pseudonymous directory in sync |
@@ -207,11 +228,9 @@ with `CANCELLED` possible from any non-final state (legacy `OPEN` → `REVIEWED`
 
 ### Configuration
 
-- Schema source: `supabase/migrations/` (7 files). Migrations 1–6 are applied
-  live and recorded in `supabase_migrations.schema_migrations`;
-  **migration 7 (`20261124150000_privacy_rights_and_mfa.sql`) awaits the
-  owner's approval**. Single-file equivalent of all seven:
-  `supabase/supabase_all_in_one.sql`.
+- Schema source: `supabase/migrations/` (8 files), all applied live and recorded
+  in `supabase_migrations.schema_migrations` (7 and 8 on 25 Nov 2026).
+  Single-file equivalent: `supabase/supabase_all_in_one.sql`.
 - Realtime publication `supabase_realtime` includes `public.notifications`.
 - Auth: email/password enabled; TOTP two-step available; Google provider
   disabled; CAPTCHA off until Turnstile keys are added; Site URL and
@@ -222,11 +241,11 @@ with `CANCELLED` possible from any non-final state (legacy `OPEN` → `REVIEWED`
 | Integration | Endpoint / object | Used by |
 | --- | --- | --- |
 | Supabase Auth | `signUp`, `signInWithPassword`, `signInWithOAuth('google')`, `resetPasswordForEmail`, `updateUser`, `signOut` (CAPTCHA token added when enabled) | Register, Login, Forgot/Reset, account menu |
-| Supabase Auth MFA | `mfa.enroll`, `mfa.challengeAndVerify`, `mfa.listFactors`, `mfa.unenroll`, `mfa.getAuthenticatorAssuranceLevel` | Two-step setup, code screen, coordinator gate |
+| Supabase Auth MFA | `mfa.enroll`, `mfa.challengeAndVerify`, `mfa.listFactors`, `mfa.unenroll`, `mfa.getAuthenticatorAssuranceLevel` | Two-step setup and the code screen |
 | Supabase Auth settings | `GET /auth/v1/settings` (anon key) | Google button: is the provider on? |
-| PostgREST tables | `profiles`, `donor_directory`, `blood_requests`, `notifications`, `pilot_organizations`, `organization_applications`, `coordinator_memberships` | Pages via supabase-js |
-| PostgREST RPC | `create_pilot_request`, `coordinator_match_ready`, `export_my_data`, `delete_my_account` | Request form, coordinator workspace, Settings → Your data |
-| Supabase Realtime | channel `user-notifications-<uid>`, `INSERT` on `notifications` filtered by `user_id` | Live alerts and badge |
+| PostgREST tables | `profiles`, `donor_directory`, `donation_requests`, `donation_messages`, `notifications`, `user_blocks` | Pages via supabase-js |
+| PostgREST RPC | `send_donation_request`, `respond_to_donation_request`, `cancel_donation_request`, `get_donation_contacts`, `send_donation_message`, `set_user_block`, `report_user`, `export_my_data`, `delete_my_account` | Request dialog, conversation, settings |
+| Supabase Realtime | channel `user-notifications-<uid>`, `INSERT` on `notifications` filtered by `user_id` | Live alerts, badge, chat refresh |
 | Cloudflare Turnstile | `challenges.cloudflare.com/turnstile/v0/api.js` (explicit render, interaction-only) | Log-in, sign-up, forgot password (only with a site key) |
 | OpenStreetMap Nominatim | `GET /reverse?format=json&lat&lon&zoom=12` | Optional "use my city" (only the city name is kept, on the device) |
 
@@ -280,9 +299,10 @@ the service role (operator tooling, not part of this repository).
 | Feature | Highlights |
 | --- | --- |
 | Find blood | Red-cell compatibility, "can help" counts per group, city and partner-reviewed filters, local-first ordering, paging |
-| Request blood | Verified partner list, IST deadline with AM/PM, consent, atomic RPC, duplicate and rate-limit protection |
-| Request tracking | Dashboard list and per-request timeline, live updates from alerts |
-| Coordinator workspace | Partner queue, review/advance with server-enforced rules, match readiness check, two-step required |
+| Ask a donor | Request button on donor cards; Request blood page for up to 3 donors; IST deadline; per-donor results |
+| Accept / decline | One tap for the donor; the requester is told to try another donor if declined |
+| Contacts and chat | Tap-to-call, email, address if shared; live chat; block and report |
+| Chat-style notifications | One row per person, unread counts, filter chips |
 | Donor profile | Opt-in listing, location by GPS or list, private notes |
 | Notifications | Realtime pop-up, unread badge, mark read / mark all read |
 | Two-step verification | QR-code setup, code at log-in, database-enforced, coordinator gate |
@@ -311,22 +331,23 @@ Other configuration: Supabase Auth URL configuration, Google provider
 | Suite | Command | Result (2026-11-24) |
 | --- | --- | --- |
 | Lint | `npm run lint` | Clean |
-| Translations | `npm run check:i18n` | 415 translated strings, 600 Tamil entries, none missing or unused |
-| Unit, component, accessibility | `npm run test:run` | 107 / 107 passing (19 files; axe on 12 screens) |
-| Migration structure | `npm run verify:migrations` | 7 / 7 verified |
+| Translations | `npm run check:i18n` | 457 translated strings, 658 Tamil entries, none missing or unused |
+| Unit, component, accessibility | `npm run test:run` | 132 / 132 passing (22 files) |
+| Migration structure | `npm run verify:migrations` | 8 / 8 verified |
 | Vercel configuration | `npm run verify:vercel` | 24 / 24 checks |
-| Database behaviour (migrations) | `npm run test:db` | 103 / 103 checks passing, allowed and denied cases as real users |
-| Single-file schema parity | `npm run test:all-in-one` | Identical in 10 catalog areas; re-runnable; 91 / 91 DB checks on it |
+| Database behaviour (migrations) | `npm run test:db` | 150 / 150 checks passing, allowed and denied cases as real users |
+| Single-file schema parity | `npm run test:all-in-one` | Identical in 10 catalog areas; re-runnable; 136 / 136 DB checks on it |
 | Build | `npm run build` | Passing |
-| Browser (end to end) | `npm run test:e2e` | 22 / 22 passing (11 flows × laptop 1280×610 and phone 375×667), fake Supabase |
+| Browser (end to end) | `npm run test:e2e` | 24 / 24 passing (12 flows × laptop 1280×610 and phone 375×667), fake Supabase |
 | Dependency audit | `npm audit` | 0 vulnerabilities |
-| Live smoke test | `scripts/live-smoke-test.sql` | 24 / 24 PASS on migrations 1–6 (rolled back); 28 checks once migration 7 is applied |
+| Live smoke test | `scripts/live-smoke-test.sql` | 33 / 33 PASS on the live project after migrations 7 and 8 (25 Nov 2026), rolled back, no data left |
 
 The browser tests cover: home and emergency numbers, protected-route
 redirect, registration validation, forgot password, the Tamil switch (and the
 English-only parts), log-in card fit, wrong then right password, the
-two-step code, a full blood request through the RPC, no page wider than a
-phone in Tamil, and data download plus account deletion.
+two-step code, asking a donor from Find blood, a donor accepting then
+calling and chatting, no page wider than a phone in Tamil, and data download
+plus account deletion.
 
 CI (`.github/workflows/ci.yml`) runs two jobs on every pull request and every
 push to `main`: **quality** (lint, translations, tests, migration and Vercel
@@ -358,9 +379,8 @@ report is uploaded when a test fails).
 
 Limitations:
 - Not deployed yet (Vercel-ready); Auth URLs point to localhost until a domain exists.
-- Migration 7 not yet applied live, so data download and account deletion
-  return an error on the live project until it is.
-- No verified partner provisioned, so the request flow is intentionally inactive.
+- Person-to-person contact carries risks (harassment, payment offers): limits,
+  blocking and reporting exist, but reports are reviewed by hand.
 - Google sign-in disabled until an OAuth client is configured; CAPTCHA off
   until Turnstile keys are added.
 - Tamil translations need a native-speaker review; Hindi not started.
@@ -371,7 +391,8 @@ Limitations:
 - Supabase Free plan: no point-in-time recovery; projects pause when idle.
 
 Future improvements:
-- Admin screen for reviewing partner applications and provisioning coordinators.
+- Admin screen for reviewing abuse reports.
+- Push/SMS alerts so donors see requests when the app is closed.
 - Server-side directory search and counts.
 - SMS/WhatsApp/push notifications via Edge Functions; donation-interval reminders.
 - Phone OTP sign-in; Hindi translation; installable PWA.

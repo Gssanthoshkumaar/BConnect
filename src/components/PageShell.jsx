@@ -12,7 +12,7 @@ import LanguageSwitch from './LanguageSwitch.jsx'
 import { useT } from '../lib/i18n.js'
 
 // Kept deliberately short: requests live in the Dashboard, help lives in the
-// account menu / Settings, and partner links live in the footer.
+// account menu / Settings, and policy links live in the footer.
 const primaryLinks = [
   { to: '/', label: 'Home', end: true },
   { to: '/find-blood', label: 'Find blood' },
@@ -218,7 +218,7 @@ export default function PageShell({ children }) {
       </main>
 
       {/* Compact footer: the main pages are already in the header, so only
-          help, partner and policy links live here. */}
+          help and policy links live here. */}
       {/* The footer stays in English in every language, by the owner's choice. */}
       <footer lang="en" className="bg-footer pb-20 text-footer-text md:pb-0">
         <div className="mx-auto flex max-w-site flex-col items-center gap-3 px-4 py-5 text-center text-xs sm:gap-2 sm:px-6 sm:py-4 sm:text-sm md:flex-row md:justify-between md:py-5 md:text-left">
@@ -229,8 +229,8 @@ export default function PageShell({ children }) {
             <span className="mt-1 block sm:mt-0 sm:inline">Not an emergency service. In an emergency, call <a href="tel:112" className="font-semibold text-white hover:underline">112</a>.</span>
           </p>
           <nav aria-label="Footer" className="w-full border-t border-white/10 pt-3 sm:w-auto sm:border-0 sm:pt-0">
-            <ul className="mx-auto grid max-w-xs grid-cols-2 gap-x-4 gap-y-1 sm:flex sm:max-w-none sm:flex-wrap sm:justify-center sm:gap-x-5 sm:gap-y-0">
-              {[['/safety', 'Help & safety'], ['/partner-apply', 'Become a partner'], ['/coordinator', 'For hospitals'], ['/privacy', 'Privacy'], ['/terms', 'Terms']].map(([to, label]) => (
+            <ul className="mx-auto grid max-w-xs grid-cols-3 gap-x-4 gap-y-1 sm:flex sm:max-w-none sm:flex-wrap sm:justify-center sm:gap-x-5 sm:gap-y-0">
+              {[['/safety', 'Help & safety'], ['/privacy', 'Privacy'], ['/terms', 'Terms']].map(([to, label]) => (
                 <li key={to}><Link to={to} className="inline-block py-1.5 transition hover:text-white sm:py-1">{label}</Link></li>
               ))}
             </ul>

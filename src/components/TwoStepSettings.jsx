@@ -5,7 +5,7 @@ import { CODE_PATTERN, cleanCode, codeErrorMessage, listAuthenticators, removeAu
 import { useT } from '../lib/i18n.js'
 
 // Set up or remove an authenticator app (two-step verification).
-// Required for partner coordinators; recommended for everyone.
+// Recommended for everyone.
 export default function TwoStepSettings() {
   const [status, setStatus] = useState(isSupabaseConfigured ? 'loading' : 'preview')
   const [factor, setFactor] = useState(null)
@@ -87,7 +87,7 @@ export default function TwoStepSettings() {
           <div>
             <h2 id="two-step-heading" className="text-sm font-semibold text-slate-900">{t('Two-step verification')}</h2>
             <p className="mt-0.5 text-sm text-slate-600">
-              {t('Ask for a code from an authenticator app (Google Authenticator, Microsoft Authenticator…) at every log-in. Required for partner coordinators.')}
+              {t('Ask for a code from an authenticator app (Google Authenticator, Microsoft Authenticator…) at every log-in.')}
             </p>
           </div>
         </div>

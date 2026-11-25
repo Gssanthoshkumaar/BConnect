@@ -144,7 +144,7 @@ export default function ProfilePage() {
             </div>
             <div>
               <p className="flex items-center gap-1.5 text-sm uppercase tracking-wider text-red-700">
-                {profile?.verified ? <><ShieldCheck size={14} aria-hidden="true" /> {t('Partner-reviewed donor')}</> : t('Donor profile')}
+                {profile?.verified ? <><ShieldCheck size={14} aria-hidden="true" /> {t('Verified donor')}</> : t('Donor profile')}
               </p>
               <h1 className="mt-1 text-2xl font-extrabold text-slate-900">{profile?.full_name || t('Your profile')}</h1>
               <p className="text-sm text-slate-600">{profile?.email}</p>
@@ -166,7 +166,7 @@ export default function ProfilePage() {
         <div className="mt-8 grid gap-6 text-sm sm:grid-cols-2">
           <div className="space-y-1 rounded-3xl bg-slate-50 p-6">
             <p className="text-slate-600">{t('Blood group')}</p>
-            <p className="text-base font-bold text-slate-900">{profile?.blood_group || t('Not set — contact a partner to record it')}</p>
+            <p className="text-base font-bold text-slate-900">{profile?.blood_group || t('Not set — add it in your profile')}</p>
           </div>
           <div className="space-y-1 rounded-3xl bg-slate-50 p-6">
             <p className="text-slate-600">{t('Contact mobile (private)')}</p>
@@ -262,8 +262,8 @@ export default function ProfilePage() {
           </fieldset>
 
           <div>
-            <label htmlFor="profile-notes" className="block text-sm font-bold text-slate-700">{t('Private notes for partner coordinators (optional)')}</label>
-            <p className="mt-1 text-xs text-slate-600">{t('Visible only to you and the partner team. Do not include medical records.')}</p>
+            <label htmlFor="profile-notes" className="block text-sm font-bold text-slate-700">{t('Private notes (optional)')}</label>
+            <p className="mt-1 text-xs text-slate-600">{t('Visible only to you. Do not include medical records.')}</p>
             <textarea
               id="profile-notes"
               value={editing ? draft.bio : profile?.additional_info || ''}

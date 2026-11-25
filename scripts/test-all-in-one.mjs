@@ -113,7 +113,7 @@ const snapB = await snapshot(b)
 compare('single file builds the same database as the migrations', snapA, snapB)
 
 // The file's own summary
-const expected = { tables: 14, rls_enabled: 14, policies: 32, functions: 16, triggers: 8, realtime_notifications: true, anon_table_grants: 0, unexpected_policies: 'none' }
+const expected = { tables: 17, rls_enabled: 17, policies: 38, functions: 26, triggers: 8, realtime_notifications: true, anon_table_grants: 0, unexpected_policies: 'none' }
 const got = Object.fromEntries(Object.entries(summary || {}).map(([k, v]) => [k, typeof v === 'bigint' ? Number(v) : v]))
 const mismatched = Object.entries(expected).filter(([k, v]) => got[k] !== v)
 mismatched.length ? fail('summary query reports the expected counts', JSON.stringify(got)) : ok(`summary query: ${JSON.stringify(got)}`)

@@ -8,24 +8,26 @@ const content = {
   '/privacy': {
     title: 'Privacy and data use',
     paragraphs: [
-      'B Connect stores only the information needed to coordinate a reviewed request: your account details, blood group, city, and the requests you submit.',
+      'B Connect stores only what is needed to connect patients’ families with donors: your account details, blood group, city, the requests you send or receive, and the messages in your conversations.',
       'Donor directory entries are pseudonymous. They show only a generated name, blood group, city, and whether a partner has reviewed the donor. They never display phone numbers, addresses, email addresses, dates of birth, donation dates, or clinical information. You choose whether to be listed and can hide yourself at any time from your profile.',
-      'Direct contact details are released only after a verified coordinator approves a match. If you use “Use my current city”, your coordinates are sent once to OpenStreetMap to find the city name; only the city is kept, on your device.',
-      'Your rights under the Digital Personal Data Protection Act, 2023: in Settings → Your data you can download a copy of everything we hold about you, and permanently delete your account. Deletion erases your account, profile, donor listing, requests, consents and alerts. While a request is in progress or you are matched as a donor, the partner coordinator must close it first so that patient care is not interrupted. If a partner hospital has already reviewed one of your requests, it keeps that record; to close your account then, contact the partner or B Connect.',
+      'Contact details are shared only after a donor accepts a request, and only between the two people in that request: name, phone number and email, plus the address only if you turn on “Also share my address” in Settings. You can block anyone and report misuse from a conversation. If you use “Use my current city”, your coordinates are sent once to OpenStreetMap to find the city name; only the city is kept, on your device.',
+      'Your rights under the Digital Personal Data Protection Act, 2023: in Settings → Your data you can download a copy of everything we hold about you, and permanently delete your account. Deletion erases your account, profile, donor listing, requests, consents and alerts. Close or cancel any request that is still waiting or accepted first, so that no patient is left without an answer. If a partner hospital has already reviewed one of your requests, it keeps that record; to close your account then, contact the partner or B Connect.',
     ],
   },
   '/terms': {
     title: 'Pilot terms',
     paragraphs: [
-      'This is a controlled coordination pilot, not a guarantee of a blood match, emergency response, medical advice, or clinical eligibility decision.',
-      'A verified hospital or blood-bank partner makes all operational and clinical decisions. Submit only accurate information you are authorised to share.',
+      'B Connect only connects people. It is not a blood bank, and it does not guarantee a donor, an emergency response, medical advice, or an eligibility decision.',
+      'Every donation must happen at a licensed blood bank or hospital, which checks the donor’s eligibility and tests the blood. Never collect or transfuse blood privately.',
+      'Buying or selling blood is illegal in India. Donation is voluntary and unpaid; accounts that offer or ask for money, or misuse contact details, are removed.',
+      'To prevent misuse, you can have at most 3 requests waiting for an answer and send at most 5 requests a day. Send only accurate information you are authorised to share.',
     ],
   },
   '/safety': {
     title: 'Emergency and eligibility guidance',
     paragraphs: [
       'For a life-threatening emergency, contact local emergency services or the hospital immediately. Do not delay care while waiting for B Connect.',
-      'Eligibility, screening, donation timing, and compatibility are confirmed by the partner and medical team, not by this website.',
+      'Eligibility, screening, donation timing, and compatibility are confirmed by the blood bank or hospital where the donation happens, not by this website. Meet donors only there, and block and report anyone who asks for money.',
     ],
   },
 }

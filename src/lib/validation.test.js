@@ -1,49 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildRequiredAt,
-  validateEmergencyRequest,
-  validatePartnerApplication,
   validateProfileEdit,
   validateRegistrationStep,
 } from './validation.js'
 
 const now = new Date('2026-08-14T10:00:00.000Z')
-const validRequest = {
-  patientName: 'Asha',
-  bloodGroup: 'O+',
-  units: 2,
-  hospitalName: 'City Hospital',
-  city: 'Chennai',
-  requiredAt: '2026-08-15T09:00:00.000Z',
-}
-
-describe('validateEmergencyRequest', () => {
-  it('rejects a request with a past deadline', () => {
-    const result = validateEmergencyRequest({ ...validRequest, requiredAt: '2020-01-01T09:00:00.000Z' }, now)
-    expect(result).toEqual({ valid: false, errors: { requiredAt: 'Choose a future required date and time.' } })
-  })
-
-  it('accepts a complete request with a future deadline', () => {
-    expect(validateEmergencyRequest(validRequest, now)).toEqual({ valid: true, errors: {} })
-  })
-
-  it('enforces the same limits as the database', () => {
-    const { errors } = validateEmergencyRequest({
-      ...validRequest,
-      bloodGroup: 'O++',
-      units: 11,
-      patientName: 'x'.repeat(81),
-      notes: 'n'.repeat(501),
-      requiredAt: '2027-01-01T00:00:00.000Z',
-    }, now)
-    expect(Object.keys(errors).sort()).toEqual(['bloodGroup', 'notes', 'patientName', 'requiredAt', 'units'])
-  })
-
-  it('rejects fractional or zero units', () => {
-    expect(validateEmergencyRequest({ ...validRequest, units: 1.5 }, now).errors.units).toBeDefined()
-    expect(validateEmergencyRequest({ ...validRequest, units: 0 }, now).errors.units).toBeDefined()
-  })
-})
 
 describe('buildRequiredAt', () => {
   it('reads the 12-hour form fields as India Standard Time on any device', () => {
@@ -91,13 +53,6 @@ describe('validateRegistrationStep', () => {
 })
 
 describe('other forms', () => {
-  it('validates partner applications against database limits', () => {
-    const ok = { legalName: 'City Hospital Trust', publicName: 'City Hospital', city: 'Chennai', registrationReference: 'REG-001', attestation: true }
-    expect(validatePartnerApplication(ok)).toBe('')
-    expect(validatePartnerApplication({ ...ok, legalName: ' ' })).toMatch(/Legal organization name/)
-    expect(validatePartnerApplication({ ...ok, attestation: false })).toMatch(/attestation/)
-  })
-
   it('validates profile edits', () => {
     expect(validateProfileEdit({ city: 'Chennai', state: 'Tamil Nadu', country: 'India', bio: '', addressLine1: '' })).toBe('')
     expect(validateProfileEdit({ city: '', state: '', country: 'India' })).toMatch(/city/)

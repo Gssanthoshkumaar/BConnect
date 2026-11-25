@@ -4,7 +4,8 @@ import { PROFILE_COLUMNS, isValidBloodGroup } from './utils'
 import { markNotificationsRead } from './pilotApi'
 
 const DIRECTORY_COLUMNS = 'user_id, display_name, blood_group, city, availability, donation_count, verified'
-const REQUEST_COLUMNS = 'id, requester_id, assigned_donor_id, partner_organization_id, patient_name, blood_group, units, hospital_name, hospital_address, city, state, country, emergency_level, additional_notes, status, required_by, created_at, updated_at, reviewed_at, matched_at, confirmed_at, fulfilled_at, cancelled_at, escalation_owner'
+// Person-to-person requests the user sent or received (never contact details).
+const REQUEST_COLUMNS = 'id, requester_id, donor_id, requester_name, donor_name, blood_group, units, hospital_name, city, needed_by, safe_message, status, created_at, updated_at, responded_at'
 // The directory is read in pages so it is never silently cut short.
 const DIRECTORY_PAGE = 1000
 const DIRECTORY_MAX = 10000
@@ -60,6 +61,12 @@ export function useAppData() {
   const [mfaPending, setMfaPending] = useState(false)
   const alertTimerRef = useRef(null)
   const activeUserRef = useRef(null)
+  // Each list keeps only the result of its newest load: an older load that
+  // finishes late (slow network, a refresh right after an action) must never
+  // overwrite fresher data, e.g. turn an accepted request back to "waiting".
+  const loadSeqRef = useRef({ donors: 0, requests: 0, notifications: 0 })
+  const startLoad = (key) => ++loadSeqRef.current[key]
+  const isLatest = (key, seq) => loadSeqRef.current[key] === seq
   const loadedUserRef = useRef(null)
   // A response is applied only if the same user is still signed in, so a slow
   // load can never write the previous user's data after logout or a switch.
@@ -74,6 +81,7 @@ export function useAppData() {
       return
     }
     setResource('donors', { loading: true, error: '' })
+    const seq = startLoad('donors')
     const rows = []
     for (let from = 0; from < DIRECTORY_MAX; from += DIRECTORY_PAGE) {
       const { data, error } = await supabase
@@ -83,7 +91,7 @@ export function useAppData() {
         .order('verified', { ascending: false })
         .order('user_id', { ascending: true })
         .range(from, from + DIRECTORY_PAGE - 1)
-      if (!isCurrentUser(userId)) return
+      if (!isCurrentUser(userId) || !isLatest('donors', seq)) return
       if (error) {
         console.warn('Donor directory failed to load:', error)
         setResource('donors', { loading: false, error: 'The donor directory could not be loaded.' })
@@ -111,13 +119,14 @@ export function useAppData() {
       return
     }
     setResource('requests', { loading: true, error: '' })
+    const seq = startLoad('requests')
     const { data, error } = await supabase
-      .from('blood_requests')
+      .from('donation_requests')
       .select(REQUEST_COLUMNS)
-      .eq('requester_id', userId)
+      .or(`requester_id.eq.${userId},donor_id.eq.${userId}`)
       .order('created_at', { ascending: false })
-      .limit(100)
-    if (!isCurrentUser(userId)) return
+      .limit(200)
+    if (!isCurrentUser(userId) || !isLatest('requests', seq)) return
     if (error) {
       console.warn('Requests failed to load:', error)
       setResource('requests', { loading: false, error: 'Your requests could not be loaded.' })
@@ -134,13 +143,14 @@ export function useAppData() {
       return
     }
     setResource('notifications', { loading: true, error: '' })
+    const seq = startLoad('notifications')
     const { data, error } = await supabase
       .from('notifications')
-      .select('id, title, body, request_id, severity, status, created_at')
+      .select('id, title, body, kind, actor_id, donation_request_id, severity, status, created_at')
       .eq('user_id', userId)
       .order('created_at', { ascending: false })
       .limit(100)
-    if (!isCurrentUser(userId)) return
+    if (!isCurrentUser(userId) || !isLatest('notifications', seq)) return
     if (error) {
       console.warn('Notifications failed to load:', error)
       setResource('notifications', { loading: false, error: 'Notifications could not be loaded.' })
@@ -281,7 +291,7 @@ export function useAppData() {
           const newNote = payload.new
           setNotifications((current) => (current.some((n) => n.id === newNote.id) ? current : [newNote, ...current]))
           // An alert about a request usually means its status changed.
-          if (newNote.request_id) loadRequests(userId)
+          if (newNote.donation_request_id || newNote.request_id) loadRequests(userId)
           setRealtimeAlert(newNote)
           window.clearTimeout(alertTimerRef.current)
           alertTimerRef.current = window.setTimeout(() => setRealtimeAlert(null), ALERT_MS)

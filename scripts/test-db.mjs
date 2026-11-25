@@ -96,6 +96,8 @@ if (ALL_IN_ONE) {
   await expectOk('second-pass hardening migration is re-runnable', async () => db.exec(await read('supabase/migrations/20261124100000_second_pass_hardening.sql')))
   await expectOk('privacy rights and MFA migration applies', async () => db.exec(await read('supabase/migrations/20261124150000_privacy_rights_and_mfa.sql')))
   await expectOk('privacy rights and MFA migration is re-runnable', async () => db.exec(await read('supabase/migrations/20261124150000_privacy_rights_and_mfa.sql')))
+  await expectOk('person-to-person migration applies', async () => db.exec(await read('supabase/migrations/20261125100000_person_to_person_requests.sql')))
+  await expectOk('person-to-person migration is re-runnable', async () => db.exec(await read('supabase/migrations/20261125100000_person_to_person_requests.sql')))
 }
 const unindexed = await db.query(`select c.conrelid::regclass::text as tbl, a.attname as col from pg_constraint c
   join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
@@ -320,6 +322,94 @@ const kept = await db.query(`select
   (select count(*) from public.blood_requests where id = '${r9.rows[0].id}')::int as request,
   (select count(*) from public.request_audit_log where blood_request_id = '${r9.rows[0].id}')::int as audit`)
 kept.rows[0].identity === 1 && kept.rows[0].request === 1 && kept.rows[0].audit >= 3 ? ok('reviewed request and its audit trail are kept') : fail('reviewed request and its audit trail are kept', JSON.stringify(kept.rows[0]))
+
+// Person-to-person requests, contacts, chat, blocks and reports
+const P1 = 'a1a1a1a1-0000-4000-8000-000000000001'
+const P2 = 'a1a1a1a1-0000-4000-8000-000000000002'
+const P3 = 'a1a1a1a1-0000-4000-8000-000000000003'
+const DONORS = ['d0d0d0d0-0000-4000-8000-000000000001', 'd0d0d0d0-0000-4000-8000-000000000002', 'd0d0d0d0-0000-4000-8000-000000000003', 'd0d0d0d0-0000-4000-8000-000000000004']
+const people = [[P1, 'Priya Raman', 'A+', 'Available'], [P2, 'Kumar Selvam', 'O-', 'Available'], [P3, 'Meena', 'B+', 'Unavailable'],
+  ...DONORS.map((id, i) => [id, `Donor ${i}`, 'O+', 'Available'])]
+for (const [id, name, group, availability] of people) {
+  const email = `p2p-${id}@example.test`
+  await db.exec(`insert into auth.users (id, email) values ('${id}', '${email}')`)
+  await asUser(id, () => db.query(`insert into public.profiles (id, email, full_name, phone_number, blood_group, city, availability, address_line1) values ('${id}', '${email}', '${name}', '+9198765${id.slice(-5)}', '${group}', 'Chennai', '${availability}', '12 Temple Street')`))
+}
+const send = (from, to, over = {}) => {
+  const a = { group: 'A+', units: 2, hospital: 'Govt Blood Bank', city: 'Chennai', by: `now() + interval '1 day'`, message: 'Please help', key: null, ...over }
+  const lit = (v) => (v === null ? 'null' : `'${v}'`)
+  return asUser(from, () => db.query(`select * from public.send_donation_request(${lit(to)}::uuid, ${lit(a.group)}, ${a.units}, ${lit(a.hospital)}, ${lit(a.city)}, ${a.by}, ${lit(a.message)}, ${lit(a.key)}::uuid)`), over.claims)
+}
+const psent = await expectOk('member sends a request to a listed donor', () => send(P1, P2, { key: 'eeeeeeee-0000-4000-8000-000000000001' }))
+const pdr = psent?.rows?.[0]
+pdr?.status === 'PENDING' && pdr?.requester_name === 'Priya' && pdr?.donor_name?.startsWith('Donor ') ? ok('request is pending with first name and donor pseudonym') : fail('request is pending with first name and donor pseudonym', JSON.stringify(pdr))
+const psameKey = await send(P1, P2, { key: 'eeeeeeee-0000-4000-8000-000000000001' })
+psameKey.rows[0]?.id === pdr?.id ? ok('retry with the same key returns the same request') : fail('retry with the same key returns the same request', JSON.stringify(psameKey.rows[0]))
+const pn2 = await asUser(P2, () => db.query(`select kind, actor_id, donation_request_id from public.notifications where user_id = '${P2}'`))
+pn2.rows.length === 1 && pn2.rows[0].kind === 'REQUEST' && pn2.rows[0].actor_id === P1 ? ok('donor gets a REQUEST alert about the requester') : fail('donor gets a REQUEST alert about the requester', JSON.stringify(pn2.rows))
+await expectError('cannot request yourself', () => send(P1, P1), /another donor/)
+await expectError('cannot request an unlisted donor', () => send(P1, P3), /not available/)
+await expectError('no second open request to the same donor', () => send(P1, P2), /already have an open request/)
+await expectError('invalid blood group rejected', () => send(P1, DONORS[0], { group: 'O++' }), /valid blood group/)
+await expectError('past deadline rejected', () => send(P1, DONORS[0], { by: `now() - interval '1 hour'` }), /next 30 days/)
+await expectError('anonymous cannot send requests', () => asAnon(() => db.query(`select public.send_donation_request('${P2}', 'A+', 1, 'X Hospital', 'Chennai', now() + interval '1 day', null, null)`)), /permission denied/)
+await expectError('browser cannot insert requests directly', () => asUser(P1, () => db.query(`insert into public.donation_requests (requester_id, donor_id, blood_group) values ('${P1}', '${DONORS[0]}', 'A+')`)), /permission denied/)
+await expectError('browser cannot change request status directly', () => asUser(P2, () => db.query(`update public.donation_requests set status = 'ACCEPTED' where id = '${pdr?.id}'`)), /permission denied/)
+const pp3sees = await asUser(P3, () => db.query(`select id from public.donation_requests`))
+pp3sees.rows.length === 0 ? ok('outsiders cannot see a request') : fail('outsiders cannot see a request', pp3sees.rows.length)
+await expectError('no contact details before acceptance', () => asUser(P1, () => db.query(`select * from public.get_donation_contacts('${pdr?.id}')`)), /only after the donor accepts/)
+await expectError('requester cannot answer their own request', () => asUser(P1, () => db.query(`select public.respond_to_donation_request('${pdr?.id}', true)`)), /not found/)
+await expectError('no chat before acceptance', () => asUser(P1, () => db.query(`select public.send_donation_message('${pdr?.id}', 'Hello')`)), /only after the donor accepts/)
+
+const paccepted = await expectOk('donor accepts', () => asUser(P2, () => db.query(`select status from public.respond_to_donation_request('${pdr?.id}', true)`)))
+paccepted?.rows?.[0]?.status === 'ACCEPTED' ? ok('request is paccepted') : fail('request is paccepted', JSON.stringify(paccepted?.rows))
+await expectError('an answered request cannot be answered again', () => asUser(P2, () => db.query(`select public.respond_to_donation_request('${pdr?.id}', false)`)), /already been answered/)
+const pn1 = await asUser(P1, () => db.query(`select kind from public.notifications where user_id = '${P1}' and kind = 'ACCEPTED'`))
+pn1.rows.length === 1 ? ok('requester gets an ACCEPTED alert') : fail('requester gets an ACCEPTED alert', pn1.rows.length)
+const pc1 = await asUser(P1, () => db.query(`select * from public.get_donation_contacts('${pdr?.id}')`))
+const pcc = pc1.rows[0] || {}
+pcc.user_id === P2 && pcc.phone_number && pcc.email && pcc.address === null ? ok("requester sees the donor's phone and email, not the address by default") : fail("requester sees the donor's phone and email, not the address by default", JSON.stringify(pcc))
+await asUser(P2, () => db.query(`update public.profiles set share_address = true where id = '${P2}'`))
+const pc1b = await asUser(P1, () => db.query(`select address from public.get_donation_contacts('${pdr?.id}')`))
+pc1b.rows[0]?.address === '12 Temple Street' ? ok('address is shared once the donor allows it') : fail('address is shared once the donor allows it', JSON.stringify(pc1b.rows))
+const pc2 = await asUser(P2, () => db.query(`select user_id from public.get_donation_contacts('${pdr?.id}')`))
+pc2.rows[0]?.user_id === P1 ? ok("donor sees the requester's details") : fail("donor sees the requester's details", JSON.stringify(pc2.rows))
+await expectError('outsiders cannot read contact details', () => asUser(P3, () => db.query(`select * from public.get_donation_contacts('${pdr?.id}')`)), /not found/)
+
+await expectOk('requester sends a message', () => asUser(P1, () => db.query(`select public.send_donation_message('${pdr?.id}', 'Thank you! I will be at the blood bank at 10.')`)))
+await expectOk('donor replies', () => asUser(P2, () => db.query(`select public.send_donation_message('${pdr?.id}', 'See you there')`)))
+const pthread = await asUser(P2, () => db.query(`select body from public.donation_messages where request_id = '${pdr?.id}' order by created_at`))
+pthread.rows.length === 2 ? ok('both people read the conversation') : fail('both people read the conversation', pthread.rows.length)
+const poutsiderThread = await asUser(P3, () => db.query(`select body from public.donation_messages`))
+poutsiderThread.rows.length === 0 ? ok('outsiders cannot read messages') : fail('outsiders cannot read messages', poutsiderThread.rows.length)
+const pmsgAlert = await asUser(P2, () => db.query(`select kind, actor_id from public.notifications where user_id = '${P2}' and kind = 'MESSAGE'`))
+pmsgAlert.rows.length === 1 && pmsgAlert.rows[0].actor_id === P1 ? ok('a message alert names the sender') : fail('a message alert names the sender', JSON.stringify(pmsgAlert.rows))
+await expectError('empty message rejected', () => asUser(P1, () => db.query(`select public.send_donation_message('${pdr?.id}', '   ')`)), /up to 1000/)
+await expectError('browser cannot insert messages directly', () => asUser(P1, () => db.query(`insert into public.donation_messages (request_id, sender_id, body) values ('${pdr?.id}', '${P1}', 'x')`)), /permission denied/)
+
+const pexp = await asUser(P1, () => db.query(`select public.export_my_data() as d`))
+pexp.rows[0]?.d?.messages?.length === 2 && pexp.rows[0]?.d?.donation_requests?.length === 1 ? ok('export includes requests and messages') : fail('export includes requests and messages', JSON.stringify(pexp.rows[0]?.d)?.slice(0, 200))
+
+await expectError('cannot report a stranger', () => asUser(P3, () => db.query(`select public.report_user('${P1}', null, 'spam messages')`)), /in contact with/)
+await expectOk('participant can report the other person', () => asUser(P1, () => db.query(`select public.report_user('${P2}', '${pdr?.id}', 'asked for money')`)))
+await expectOk('donor blocks the requester', () => asUser(P2, () => db.query(`select public.set_user_block('${P1}', true)`)))
+const pafterBlock = await db.query(`select status from public.donation_requests where id = '${pdr?.id}'`)
+pafterBlock.rows[0]?.status === 'CANCELLED' ? ok('blocking closes the open request') : fail('blocking closes the open request', JSON.stringify(pafterBlock.rows))
+await expectError('blocked person cannot message', () => asUser(P1, () => db.query(`select public.send_donation_message('${pdr?.id}', 'hello?')`)), /after the donor accepts|cannot message/)
+await expectError('blocked person cannot send a new request', () => send(P1, P2), /cannot send a request/)
+await expectOk('donor unblocks', () => asUser(P2, () => db.query(`select public.set_user_block('${P1}', false)`)))
+
+for (const donor of DONORS.slice(0, 3)) await send(P1, donor)
+await expectError('deletion waits while a person-to-person request is open', () => asUser(DONORS[0], () => db.query(`select public.delete_my_account()`)), /still waiting or accepted/)
+await expectError('at most 3 requests waiting at once', () => send(P1, DONORS[3]), /waiting for an answer/)
+await expectOk('requester cancels a waiting request', () => asUser(P1, () => db.query(`select public.cancel_donation_request((select id from public.donation_requests where requester_id = '${P1}' and donor_id = '${DONORS[0]}'))`)))
+await expectOk('a fifth request today is still allowed', () => send(P1, DONORS[3]))
+await asUser(P1, () => db.query(`select public.cancel_donation_request((select id from public.donation_requests where requester_id = '${P1}' and donor_id = '${DONORS[1]}'))`))
+await expectError('daily request limit enforced', () => send(P1, DONORS[0]), /Too many requests today/)
+
+await db.exec(`insert into auth.users (id, email) values ('${'a1a1a1a1-0000-4000-8000-000000000009'}', 'nine@p2p.test')`)
+await db.exec(`insert into auth.mfa_factors (user_id, status) values ('${P3}', 'verified')`)
+await expectError('password-only session of a two-step account cannot send', () => send(P3, DONORS[3]), /two-step verification code/)
 
 console.log(failures ? `\n${failures} FAILED` : '\nALL DATABASE CHECKS PASSED')
 process.exit(failures ? 1 : 0)

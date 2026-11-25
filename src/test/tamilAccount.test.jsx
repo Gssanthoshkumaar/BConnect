@@ -28,6 +28,8 @@ describe('Account screens in Tamil', () => {
     expect(screen.getByRole('heading', { name: 'என் தரவைப் பதிவிறக்கு' })).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'என் கணக்கை நீக்கு' })).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'மொழி' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'தொடர்புப் பகிர்வு' })).toBeTruthy()
+    expect(screen.getByText(/தொடர்புப் பகிர்வும் தடுப்பும்/)).toBeTruthy()
     expect(screen.queryByRole('heading', { name: 'Your data' })).toBeNull()
   })
 

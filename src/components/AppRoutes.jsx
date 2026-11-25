@@ -13,14 +13,12 @@ const ResetPasswordPage = lazy(() => import('../pages/ResetPasswordPage'))
 const DashboardPage = lazy(() => import('../pages/DashboardPage'))
 const FindBloodPage = lazy(() => import('../pages/FindBloodPage'))
 const RequestBloodPage = lazy(() => import('../pages/RequestBloodPage'))
-const RequestDetailPage = lazy(() => import('../pages/RequestDetailPage'))
 const DonorDetailPage = lazy(() => import('../pages/DonorDetailPage'))
 const NotificationsPage = lazy(() => import('../pages/NotificationsPage'))
 const ProfilePage = lazy(() => import('../pages/ProfilePage'))
 const SettingsPage = lazy(() => import('../pages/SettingsPage'))
-const CoordinatorPage = lazy(() => import('../pages/CoordinatorPage'))
+const ConversationPage = lazy(() => import('../pages/ConversationPage'))
 const LegalPage = lazy(() => import('../pages/LegalPage'))
-const PartnerApplicationPage = lazy(() => import('../pages/PartnerApplicationPage'))
 const NotFoundPage = lazy(() => import('../pages/NotFoundPage'))
 
 const shell = (page) => <PageShell>{page}</PageShell>
@@ -41,16 +39,19 @@ export default function AppRoutes() {
         <Route path="/request-blood" element={signedIn(<RequestBloodPage />)} />
         <Route path="/donors" element={<Navigate to="/find-blood" replace />} />
         <Route path="/requests" element={<Navigate to="/dashboard#requests" replace />} />
-        <Route path="/request/:id" element={signedIn(<RequestDetailPage />)} />
+        {/* Hospital approval was replaced by person-to-person requests (owner's
+            choice); its old addresses lead to the dashboard. */}
+        <Route path="/request/:id" element={<Navigate to="/dashboard" replace />} />
+        <Route path="/coordinator" element={<Navigate to="/dashboard" replace />} />
+        <Route path="/partner-apply" element={<Navigate to="/dashboard" replace />} />
         <Route path="/donor/:id" element={signedIn(<DonorDetailPage />)} />
         <Route path="/notifications" element={signedIn(<NotificationsPage />)} />
+        <Route path="/messages/:personId" element={signedIn(<ConversationPage />)} />
         <Route path="/profile" element={signedIn(<ProfilePage />)} />
         <Route path="/settings" element={signedIn(<SettingsPage />)} />
-        <Route path="/coordinator" element={signedIn(<CoordinatorPage />)} />
         <Route path="/privacy" element={shell(<LegalPage />)} />
         <Route path="/terms" element={shell(<LegalPage />)} />
         <Route path="/safety" element={shell(<LegalPage />)} />
-        <Route path="/partner-apply" element={signedIn(<PartnerApplicationPage />)} />
         <Route path="*" element={shell(<NotFoundPage />)} />
       </Routes>
     </Suspense>
