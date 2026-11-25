@@ -3,6 +3,11 @@
  * Author: mukikabi2003b · flashbytes.dev
  */
 import { createClient } from '@supabase/supabase-js'
+import { captureAuthReturnError } from './authReturn.js'
+
+// Before the client reads the address bar: a failed Google sign-in or an
+// expired email link must reach the login page with a message.
+captureAuthReturnError()
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || 'https://placeholder.supabase.co'
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || 'placeholder-key'

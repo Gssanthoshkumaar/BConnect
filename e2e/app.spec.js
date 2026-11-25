@@ -35,6 +35,13 @@ test.describe('signed out', () => {
     await expect(page.getByLabel('Full name')).toHaveAttribute('aria-invalid', 'true')
   })
 
+  // Regression: a failed Google sign-in came back to the site with no message.
+  test('a failed Google sign-in lands on the login page with a message', async ({ page }) => {
+    await page.goto('/?error=server_error&error_code=unexpected_failure&error_description=Unable+to+exchange+external+code')
+    await expect(page).toHaveURL(/\/login$/)
+    await expect(page.getByRole('alert')).toContainText('Sign-in did not finish')
+  })
+
   test('forgot password never reveals whether an account exists', async ({ page }) => {
     await page.goto('/forgot-password')
     await page.getByLabel('Email address').fill('someone@example.com')

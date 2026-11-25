@@ -2,6 +2,7 @@ import { useContext, useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { AuthContext } from '../lib/auth'
 import { clearFlash, peekFlash } from '../lib/flash'
+import { takeAuthReturnError } from '../lib/authReturn.js'
 import { isSupabaseConfigured, supabase } from '../lib/supabaseClient'
 import { friendlyError } from '../lib/utils'
 import AuthCard from '../components/AuthCard'
@@ -27,7 +28,7 @@ export default function LoginPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState(() => takeAuthReturnError() || '')
   const [info, setInfo] = useState(isSupabaseConfigured ? '' : 'Preview mode: Supabase is not configured, so nothing is saved.')
   const [invalid, setInvalid] = useState('')
   const [showPassword, setShowPassword] = useState(false)

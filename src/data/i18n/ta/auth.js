@@ -34,6 +34,8 @@ export default {
   'Your email is not confirmed yet. Open the confirmation link we sent you, then log in.': 'உங்கள் மின்னஞ்சல் இன்னும் உறுதிசெய்யப்படவில்லை. நாங்கள் அனுப்பிய உறுதிப்படுத்தல் இணைப்பைத் திறந்து, பிறகு உள்நுழையுங்கள்.',
   'Incorrect email or password.': 'மின்னஞ்சல் அல்லது கடவுச்சொல் தவறு.',
   // Notice handed to the login page after an account is deleted (YourDataSettings).
+  'Sign-in did not finish. Please try again, or log in with your email and password.': "உள்நுழைவு முடியவில்லை. மீண்டும் முயலுங்கள், அல்லது மின்னஞ்சல், கடவுச்சொல் மூலம் உள்நுழையுங்கள்.",
+  'That email link has expired or was already used. Log in, or ask for a new link.': "அந்த மின்னஞ்சல் இணைப்பு காலாவதியானது அல்லது ஏற்கெனவே பயன்படுத்தப்பட்டது. உள்நுழையுங்கள், அல்லது புதிய இணைப்பைக் கேளுங்கள்.",
   'Your account and its data were deleted.': 'உங்கள் கணக்கும் அதன் தரவும் நீக்கப்பட்டன.',
 
   // Google button (src/components/GoogleButton.jsx)
@@ -174,6 +176,7 @@ export const INDIRECT = [
   'Preview mode: Supabase is not configured, so nothing is saved.', 'Enter your email address.', 'Enter your password.',
   'Login failed. Please try again.', 'Your email is not confirmed yet. Open the confirmation link we sent you, then log in.',
   'Incorrect email or password.', 'Too many attempts. Wait a minute and try again.', 'Your account and its data were deleted.',
+  'Sign-in did not finish. Please try again, or log in with your email and password.', 'That email link has expired or was already used. Log in, or ask for a new link.',
   // GoogleButton notes
   'Google sign-in is not available in preview mode.',
   'Google sign-in is not switched on for B Connect yet. Please use your email for now.',
