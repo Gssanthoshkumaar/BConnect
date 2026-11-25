@@ -137,6 +137,20 @@ const migrations = [
     ],
     forbidden: ['phone_number', 'email', 'address_line1', 'date_of_birth', 'drop ', 'grant all', 'using (true)'],
   },
+  {
+    file: 'supabase/migrations/20261126120000_require_complete_profile.sql',
+    required: [
+      'function public.profile_is_complete()',
+      'function public.p2p_caller()',
+      'complete your profile first',
+      'as restrictive for select to authenticated',
+      'public.session_meets_mfa()',
+      'set search_path = public, pg_temp',
+      'revoke all on function public.p2p_caller() from public, anon, authenticated',
+      'revoke all on function public.profile_is_complete() from public, anon',
+    ],
+    forbidden: ['using (true)', 'grant all', 'drop '],
+  },
 ]
 
 const files = await readdir('supabase/migrations')

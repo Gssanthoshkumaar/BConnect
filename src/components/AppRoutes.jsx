@@ -1,9 +1,11 @@
-import { lazy, Suspense } from 'react'
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { lazy, Suspense, useContext } from 'react'
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import PageShell from './PageShell'
 import ProtectedRoute from './ProtectedRoute'
 import { EnglishOnly } from './LanguageProvider'
 import { useT } from '../lib/i18n.js'
+import { AuthContext } from '../lib/auth'
+import { COMPLETE_PROFILE_PATH, mustCompleteProfileFirst } from '../lib/profileCompletion.js'
 
 const HomePage = lazy(() => import('../pages/HomePage'))
 const LoginPage = lazy(() => import('../pages/LoginPage'))
@@ -23,6 +25,18 @@ const LegalPage = lazy(() => import('../pages/LegalPage'))
 const NotFoundPage = lazy(() => import('../pages/NotFoundPage'))
 
 const shell = (page) => <PageShell>{page}</PageShell>
+
+// The home page is open to everyone, but a signed-in account that has not
+// completed its profile goes to the form first, as every signed-in page does.
+// (Privacy, Terms and Safety stay readable: the form links to them.)
+function CompleteProfileFirst({ children }) {
+  const { profile } = useContext(AuthContext)
+  const location = useLocation()
+  if (mustCompleteProfileFirst(profile, location.pathname)) {
+    return <Navigate to={COMPLETE_PROFILE_PATH} replace state={{ from: '/dashboard' }} />
+  }
+  return children
+}
 const signedIn = (page) => <ProtectedRoute><PageShell>{page}</PageShell></ProtectedRoute>
 
 export default function AppRoutes() {
@@ -30,7 +44,7 @@ export default function AppRoutes() {
   return (
     <Suspense fallback={<div className="grid min-h-screen place-items-center bg-slate-50 text-sm font-semibold text-slate-600" role="status">{t('Loading B Connect…')}</div>}>
       <Routes>
-        <Route path="/" element={shell(<HomePage />)} />
+        <Route path="/" element={<CompleteProfileFirst>{shell(<HomePage />)}</CompleteProfileFirst>} />
         <Route path="/login" element={<EnglishOnly><LoginPage /></EnglishOnly>} />
         <Route path="/register" element={<EnglishOnly><RegisterPage /></EnglishOnly>} />
         <Route path="/forgot-password" element={<EnglishOnly><ForgotPasswordPage /></EnglishOnly>} />

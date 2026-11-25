@@ -148,6 +148,13 @@ test.describe('signed in', () => {
     await expect(page).toHaveURL(/\/complete-profile$/)
     await page.goto('/find-blood')
     await expect(page).toHaveURL(/\/complete-profile$/)
+    // Home redirects too; the privacy notice the form links to stays readable.
+    await page.goto('/')
+    await expect(page).toHaveURL(/\/complete-profile$/)
+    await page.goto('/privacy')
+    await expect(page).toHaveURL(/\/privacy$/)
+    await page.goto('/find-blood')
+    await expect(page).toHaveURL(/\/complete-profile$/)
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Complete your profile')
     const overflow = await page.evaluate(() => document.scrollingElement.scrollWidth - window.innerWidth)
     expect(overflow).toBeLessThanOrEqual(1)

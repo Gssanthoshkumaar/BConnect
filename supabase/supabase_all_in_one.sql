@@ -2,13 +2,13 @@
 -- B Connect — complete database schema in one file
 -- =============================================================================
 --
--- The final state of all twelve files in supabase/migrations/ (2026-08-14 to
+-- The final state of all thirteen files in supabase/migrations/ (2026-08-14 to
 -- 2026-11-24), written as one script that can be pasted into the Supabase SQL
 -- Editor and run as a whole.
 --
 -- What it creates
---   17 tables with constraints, foreign keys and indexes; 27 functions;
---   8 triggers; row-level security on every table with 38 policies; column-
+--   17 tables with constraints, foreign keys and indexes; 28 functions;
+--   8 triggers; row-level security on every table with 39 policies; column-
 --   level grants for the `authenticated` role (nothing for `anon`); Realtime
 --   for notifications.
 --
@@ -692,6 +692,27 @@ as $$
     );
 $$;
 
+-- A profile is complete once it has what every donor gives at sign-up.
+create or replace function public.profile_is_complete()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select exists (
+    select 1 from public.profiles p
+    where p.id = (select auth.uid())
+      and public.is_valid_blood_group(p.blood_group)
+      and nullif(btrim(coalesce(p.phone_number, '')), '') is not null
+      and nullif(btrim(coalesce(p.date_of_birth, '')), '') is not null
+      and nullif(btrim(coalesce(p.city, '')), '') is not null
+  );
+$$;
+
+revoke all on function public.profile_is_complete() from public, anon;
+grant execute on function public.profile_is_complete() to authenticated;
+
 -- Every coordinator check: an ACTIVE membership of the partner AND a session
 -- that passed two-step verification (JWT claim aal = aal2).
 create or replace function public.is_active_coordinator(p_organization_id uuid)
@@ -1075,6 +1096,20 @@ select pg_temp.bconnect_policy('profiles', 'profiles_update_self', 'update', $p$
 select pg_temp.bconnect_policy('donor_directory', 'donor_directory_read_available', 'select',
   $p$availability = 'Available' or user_id = (select auth.uid())$p$);
 
+-- Restrictive (combined with AND): an incomplete profile cannot browse donors.
+do $$
+begin
+  if not exists (
+    select 1 from pg_policies
+    where schemaname = 'public' and tablename = 'donor_directory' and policyname = 'donor_directory_require_complete_profile'
+  ) then
+    create policy donor_directory_require_complete_profile on public.donor_directory
+      as restrictive for select to authenticated
+      using (public.profile_is_complete());
+  end if;
+end;
+$$;
+
 -- blood_requests: the requester and the partner's active coordinators
 -- (who must have signed in with two-step verification).
 select pg_temp.bconnect_policy('blood_requests', 'blood_requests_read_requester_or_coordinator', 'select', $p$
@@ -1349,6 +1384,9 @@ begin
   end if;
   if not public.session_meets_mfa() then
     raise exception 'Enter your two-step verification code first' using errcode = '42501';
+  end if;
+  if not public.profile_is_complete() then
+    raise exception 'Complete your profile first' using errcode = '42501';
   end if;
   return uid;
 end;
@@ -1695,7 +1733,7 @@ commit;
 
 -- -----------------------------------------------------------------------------
 -- Summary (read-only). Expected on a correct install:
---   tables 17, rls_enabled 17, policies 38, functions 27, triggers 8,
+--   tables 17, rls_enabled 17, policies 39, functions 28, triggers 8,
 --   realtime_notifications true, anon_table_grants 0, unexpected_policies none
 -- -----------------------------------------------------------------------------
 
@@ -1707,7 +1745,7 @@ with bc_tables(name) as (
          ('contact_releases'), ('match_approvals'), ('request_audit_log')
 ), bc_policies(name) as (
   values ('profiles_select_self'), ('profiles_insert_self'), ('profiles_update_self'),
-         ('donor_directory_read_available'), ('blood_requests_read_requester_or_coordinator'),
+         ('donor_directory_read_available'), ('donor_directory_require_complete_profile'), ('blood_requests_read_requester_or_coordinator'),
          ('blood_requests_create_draft_with_consent'), ('blood_requests_update_active_coordinator'),
          ('notifications_read_self'), ('notifications_update_self'), ('donation_history_read_self'),
          ('donation_requests_read_participants'), ('donation_requests_create_self'),
@@ -1739,7 +1777,7 @@ select
      'reset_verification_on_identity_change', 'handle_new_user', 'create_pilot_request',
      'enforce_blood_request_transition', 'audit_blood_request_change', 'enforce_request_rate_limit',
      'stamp_blood_request_times', 'coordinator_match_ready', 'limit_pending_organization_applications',
-     'is_active_coordinator', 'export_my_data', 'delete_my_account', 'session_meets_mfa', 'directory_display_name',
+     'is_active_coordinator', 'export_my_data', 'delete_my_account', 'session_meets_mfa', 'directory_display_name', 'profile_is_complete',
      'p2p_is_blocked', 'p2p_notify', 'p2p_caller', 'send_donation_request', 'respond_to_donation_request',
      'cancel_donation_request', 'get_donation_contacts', 'send_donation_message', 'set_user_block', 'report_user')) as functions,
   (select count(*) from pg_trigger where not tgisinternal and tgname in (

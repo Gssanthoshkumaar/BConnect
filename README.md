@@ -83,7 +83,7 @@ The schema is versioned in `supabase/migrations/` and applied in order with `sup
 8. `20261125100000_person_to_person_requests.sql` — direct requests (`send_donation_request`, `respond_to_donation_request`, `cancel_donation_request`), contact sharing after acceptance (`get_donation_contacts`), chat (`donation_messages`, `send_donation_message`), blocks and reports, typed alerts.
 9. `20261125120000_p2p_review_fixes.sql` — security-review fixes: blocks cannot be detected, reports may name only your own requests, contacts and chat close 7 days after the need.
 
-All twelve migrations are applied to the live project (7–12 on 25–26 Nov 2026; the live smoke test passes 33 / 33). The old hospital tables stay in the database, unused by the app. **One-file alternative:** [`supabase/supabase_all_in_one.sql`](supabase/supabase_all_in_one.sql) contains the whole final schema (17 tables, 27 functions, 8 triggers, 38 RLS policies, grants, Realtime). It is re-runnable, drops nothing and runs in one transaction. `scripts/live-smoke-test.sql` checks the signed-in journeys on a live project (33 checks) and rolls everything back.
+All thirteen migrations are applied to the live project (7–13 on 25–26 Nov 2026; the live smoke test passes 34 / 34). The old hospital tables stay in the database, unused by the app. **One-file alternative:** [`supabase/supabase_all_in_one.sql`](supabase/supabase_all_in_one.sql) contains the whole final schema (17 tables, 28 functions, 8 triggers, 39 RLS policies, grants, Realtime). It is re-runnable, drops nothing and runs in one transaction. `scripts/live-smoke-test.sql` checks the signed-in journeys on a live project (34 checks) and rolls everything back.
 
 Do not run the old helpers in `supabase/legacy-sql/`.
 

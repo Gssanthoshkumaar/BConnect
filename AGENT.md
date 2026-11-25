@@ -72,7 +72,7 @@ procedure. If the two ever disagree, the stricter rule wins.
 | Schema parity | PGlite | `scripts/test-all-in-one.mjs` | Single file == migrations, re-runnable |
 | Translations | Node | `scripts/check-translations.mjs` | Every `t('…')` has Tamil; nothing unused |
 | Browser (end to end) | Playwright | `e2e/*.spec.js` | Real flows on the production build at 1280×610 and 375×667, fake Supabase |
-| Live (read-only) | SQL editor | `scripts/live-smoke-test.sql` | Ends in ROLLBACK; 33 checks |
+| Live (read-only) | SQL editor | `scripts/live-smoke-test.sql` | Ends in ROLLBACK; 34 checks |
 
 Rules for tests:
 - Mock `../lib/supabaseClient.js` and `../lib/authProviders.js`; tests must
@@ -135,9 +135,9 @@ Rules for tests:
   hospital approval. The hospital tables and `create_pilot_request` remain in
   the database but nothing in the app uses them.
 - `brand/` holds original artwork (not shipped); `public/` must stay small.
-- All 12 migrations are applied live (7–12 on 2026-11-25/26 through the
+- All 13 migrations are applied live (7–13 on 2026-11-25/26 through the
   dashboard SQL editor, recorded in `supabase_migrations.schema_migrations`;
-  live smoke test 33 / 33). New migrations still need the owner's approval.
+  live smoke test 34 / 34). New migrations still need the owner's approval.
 - The GitHub repo is linked to the owner's Vercel project (Hobby plan), which
   only deploys commits by its own members; see `docs/DEPLOY-VERCEL.md`.
 - The owner decides the language rules: sign-in pages, the header tagline and

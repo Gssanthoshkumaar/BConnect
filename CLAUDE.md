@@ -63,13 +63,13 @@ There is no TypeScript; ESLint is the static check.
     loaded only when chosen), `accountApi.js` (data export, account deletion),
     `mfa.js` (authenticator-app two-step), `captcha.js` (Cloudflare Turnstile).
 - `src/data/` static content (partner hospitals list, Tamil/English quotes).
-- `supabase/migrations/` the only schema source of truth (12 files, all
+- `supabase/migrations/` the only schema source of truth (13 files, all
   applied live). Hospital tables (`blood_requests`, partners, coordinators, …)
   stay in the database, unused by the app.
   `supabase/supabase_all_in_one.sql` is the same final schema in one file.
   `supabase/legacy-sql/` is superseded — never run or extend it.
 - `scripts/` DB test harness, migration verifier, all-in-one equivalence test,
-  translation checker, live smoke test (28 checks, rolled back).
+  translation checker, live smoke test (34 checks, rolled back).
 - `e2e/` Playwright tests and `fakeSupabase.js` (the fake backend they use).
 - `config/deployCheck.mjs` deployment checks (Vercel build + `verify:vercel`).
 - `brand/` original art (not shipped); `public/` only logos, favicon, robots.txt.
@@ -195,6 +195,6 @@ Routes: `/`, `/login`, `/register`, `/forgot-password`, `/reset-password`,
 
 ## Useful context
 
-- Live Supabase project ref: `kkcwwbcmgvgmywsrvysj` (keys never in the repo).
-- Google sign-in is on; an incomplete Google account goes to `/complete-profile`.
+- Live project `kkcwwbcmgvgmywsrvysj` (keys never in the repo). Google sign-in is on;
+  incomplete profiles go to `/complete-profile`; `profile_is_complete()` gates the DB.
 

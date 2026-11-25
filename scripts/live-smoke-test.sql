@@ -47,8 +47,8 @@ declare
 begin
   -- Donor registers: profile with a spoofed email, opted in as available.
   perform pg_temp.e2e_as(donor::text);
-  insert into public.profiles (id, email, full_name, blood_group, city, availability)
-  values (donor, 'spoof@evil.test', 'E2E Donor', 'O-', 'Chennai', 'Available');
+  insert into public.profiles (id, email, full_name, blood_group, city, availability, phone_number, date_of_birth)
+  values (donor, 'spoof@evil.test', 'E2E Donor', 'O-', 'Chennai', 'Available', '+919800000101', '1990-01-01');
   select email into v from public.profiles where id = donor;
   perform pg_temp.e2e_check('01_profile_email_bound', v = 'e2e-donor@bconnect.test', v);
   begin
@@ -60,8 +60,8 @@ begin
 
   -- Requester registers and browses the directory.
   perform pg_temp.e2e_as(requester::text);
-  insert into public.profiles (id, email, full_name, blood_group, city, availability)
-  values (requester, 'e2e-requester@bconnect.test', 'E2E Requester', 'A+', 'Chennai', 'Unavailable');
+  insert into public.profiles (id, email, full_name, blood_group, city, availability, phone_number, date_of_birth)
+  values (requester, 'e2e-requester@bconnect.test', 'E2E Requester', 'A+', 'Chennai', 'Unavailable', '+919800000102', '1991-02-02');
   select count(*) into n from public.donor_directory where user_id = donor and blood_group = 'O-' and availability = 'Available';
   perform pg_temp.e2e_check('03_directory_lists_opted_in_donor', n = 1, n::text);
   begin
@@ -197,6 +197,15 @@ begin
   perform pg_temp.e2e_as('e2e00000-0000-4000-8000-000000000003', 'aal2');
   select count(*) into n from public.donation_messages where request_id = p2p.id;
   perform pg_temp.e2e_check('33_p2p_chat_hidden_from_others', n = 0, n::text);
+  -- An account without a complete profile (e.g. a new Google sign-up) can
+  -- neither browse donors nor send a request.
+  select count(*) into n from public.donor_directory;
+  begin
+    perform public.send_donation_request(donor, 'O-', 1, 'E2E Blood Bank', 'Chennai', now() + interval '1 day', 'e2e', null);
+    perform pg_temp.e2e_check('34_incomplete_profile_blocked', false, 'request sent');
+  exception when others then
+    perform pg_temp.e2e_check('34_incomplete_profile_blocked', n = 0 and sqlerrm like '%Complete your profile first%', n::text || ' ' || sqlerrm);
+  end;
 
   perform pg_temp.e2e_as(donor::text);
   perform public.cancel_donation_request(p2p.id);
@@ -223,7 +232,8 @@ from unnest(array[
   '22_applicant_cannot_set_review_fields', '23_expired_contact_release_hidden', '24_new_profiles_default_unlisted',
   '25_coordinator_needs_two_step', '26_export_my_data', '27_delete_refused_while_request_open',
   '28_delete_my_account_erases_identity', '29_p2p_request_pending', '30_p2p_no_contacts_before_accept',
-  '31_p2p_contacts_after_accept', '32_p2p_chat_visible_to_participant', '33_p2p_chat_hidden_from_others'
+  '31_p2p_contacts_after_accept', '32_p2p_chat_visible_to_participant', '33_p2p_chat_hidden_from_others',
+  '34_incomplete_profile_blocked'
 ]) as name;
 
 rollback;

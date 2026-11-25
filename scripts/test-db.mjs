@@ -69,10 +69,10 @@ if (ALL_IN_ONE) {
   await expectOk('supabase_all_in_one.sql is re-runnable', async () => db.exec(strip(await read('supabase/supabase_all_in_one.sql'))))
   // The same people the migration run starts with, already in their repaired state.
   await db.exec(`
-    insert into public.profiles (id, email, full_name, blood_group, city, availability) values
-      ('${U1}', 'one@example.test', 'One', 'O+', 'Chennai', 'Available'),
-      ('${U2}', 'two@example.test', 'Two', 'B+', 'Chennai', 'Available'),
-      ('${U3}', 'three@example.test', 'Three', null, 'Madurai', 'Unavailable');
+    insert into public.profiles (id, email, full_name, blood_group, city, availability, phone_number, date_of_birth) values
+      ('${U1}', 'one@example.test', 'One', 'O+', 'Chennai', 'Available', '+919800000011', '1990-01-01'),
+      ('${U2}', 'two@example.test', 'Two', 'B+', 'Chennai', 'Available', '+919800000012', '1991-02-02'),
+      ('${U3}', 'three@example.test', 'Three', null, 'Madurai', 'Unavailable', '+919800000013', '1992-03-03');
     insert into public.notifications (user_id, title, body) values ('${U1}', 'Hello', 'First'), ('${U2}', 'Other', 'Second');
   `)
 } else {
@@ -80,10 +80,10 @@ if (ALL_IN_ONE) {
 
   // Legacy state that may exist on an older deployment.
   await db.exec(`
-    insert into public.profiles (id, email, full_name, blood_group, city, availability) values
-      ('${U1}', 'one@example.test', 'One', 'O++', 'Chennai', 'Available'),
-      ('${U2}', 'two@example.test', 'Two', 'B+', 'Chennai', 'Available'),
-      ('${U3}', 'three@example.test', 'Three', 'Q', 'Madurai', 'Available Later');
+    insert into public.profiles (id, email, full_name, blood_group, city, availability, phone_number, date_of_birth) values
+      ('${U1}', 'one@example.test', 'One', 'O++', 'Chennai', 'Available', '+919800000011', '1990-01-01'),
+      ('${U2}', 'two@example.test', 'Two', 'B+', 'Chennai', 'Available', '+919800000012', '1991-02-02'),
+      ('${U3}', 'three@example.test', 'Three', 'Q', 'Madurai', 'Available Later', '+919800000013', '1992-03-03');
     insert into public.notifications (user_id, title, body) values ('${U1}', 'Hello', 'First'), ('${U2}', 'Other', 'Second');
   `)
   await expectOk('legacy notification helper applies', async () => db.exec(await read('supabase/legacy-sql/add_notification_policy.sql')))
@@ -106,6 +106,8 @@ if (ALL_IN_ONE) {
   await expectOk('directory whitespace migration is re-runnable', async () => db.exec(await read('supabase/migrations/20261125160000_directory_name_whitespace.sql')))
   await expectOk('directory full-names migration applies', async () => db.exec(await read('supabase/migrations/20261126100000_directory_full_names.sql')))
   await expectOk('directory full-names migration is re-runnable', async () => db.exec(await read('supabase/migrations/20261126100000_directory_full_names.sql')))
+  await expectOk('complete-profile migration applies', async () => db.exec(await read('supabase/migrations/20261126120000_require_complete_profile.sql')))
+  await expectOk('complete-profile migration is re-runnable', async () => db.exec(await read('supabase/migrations/20261126120000_require_complete_profile.sql')))
 }
 const unindexed = await db.query(`select c.conrelid::regclass::text as tbl, a.attname as col from pg_constraint c
   join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
@@ -131,7 +133,7 @@ const pub = await db.query(`select 1 from pg_publication_tables where pubname = 
 pub.rows.length ? ok('notifications added to realtime publication') : fail('notifications added to realtime publication', 'missing')
 
 // Profiles
-await expectOk('profile insert binds email to identity', () => asUser(U4, () => db.query(`insert into public.profiles (id, email, full_name, blood_group, city, availability) values ('${U4}', 'spoof@evil.test', 'Four', 'AB-', 'Salem', 'Available')`)))
+await expectOk('profile insert binds email to identity', () => asUser(U4, () => db.query(`insert into public.profiles (id, email, full_name, blood_group, city, availability, phone_number, date_of_birth) values ('${U4}', 'spoof@evil.test', 'Four', 'AB-', 'Salem', 'Available', '+919800000014', '1993-04-04')`)))
 const p4 = await db.query(`select email from public.profiles where id = '${U4}'`)
 p4.rows[0]?.email === 'four@example.test' ? ok('spoofed email replaced') : fail('spoofed email replaced', p4.rows[0]?.email)
 await expectError('profile rejects O++', () => asUser(U4, () => db.query(`update public.profiles set blood_group = 'O++' where id = '${U4}'`)), /profiles_blood_group_valid/)
@@ -341,7 +343,7 @@ const people = [[P1, 'Priya Raman', 'A+', 'Available'], [P2, 'Kumar Selvam', 'O-
 for (const [id, name, group, availability] of people) {
   const email = `p2p-${id}@example.test`
   await db.exec(`insert into auth.users (id, email) values ('${id}', '${email}')`)
-  await asUser(id, () => db.query(`insert into public.profiles (id, email, full_name, phone_number, blood_group, city, availability, address_line1) values ('${id}', '${email}', '${name}', '+9198765${id.slice(-5)}', '${group}', 'Chennai', '${availability}', '12 Temple Street')`))
+  await asUser(id, () => db.query(`insert into public.profiles (id, email, full_name, phone_number, date_of_birth, blood_group, city, availability, address_line1) values ('${id}', '${email}', '${name}', '+9198765${id.slice(-5)}', '1994-05-05', '${group}', 'Chennai', '${availability}', '12 Temple Street')`))
 }
 const send = (from, to, over = {}) => {
   const a = { group: 'A+', units: 2, hospital: 'Govt Blood Bank', city: 'Chennai', by: `now() + interval '1 day'`, message: 'Please help', key: null, ...over }
@@ -446,6 +448,21 @@ for (const [k, v] of Object.entries(oddNames)) {
 const longName = await db.query(`select public.directory_display_name(repeat('A', 100), gen_random_uuid()) as n`)
 longName.rows[0]?.n?.length === 60 ? ok('a very long name is cut to 60 characters') : fail('a very long name is cut to 60 characters', JSON.stringify(longName.rows))
 await expectError('browsers cannot call the naming helper directly', () => asAnon(() => db.query(`select public.directory_display_name('x y', gen_random_uuid())`)), /permission denied/)
+
+// A profile must be complete (blood group, phone, date of birth, city) before
+// its owner can browse donors or use person-to-person requests.
+const G1 = 'a1a1a1a1-0000-4000-8000-0000000000aa'
+await db.exec(`insert into auth.users (id, email) values ('${G1}', 'google-new@example.test')`)
+await asUser(G1, () => db.query(`insert into public.profiles (id, email, full_name) values ('${G1}', 'google-new@example.test', 'New Google User')`))
+const gDir = await asUser(G1, () => db.query(`select count(*)::int as n from public.donor_directory`))
+gDir.rows[0]?.n === 0 ? ok('an incomplete profile cannot browse the donor directory') : fail('an incomplete profile cannot browse the donor directory', JSON.stringify(gDir.rows))
+await expectError('an incomplete profile cannot send a request', () => send(G1, P2), /Complete your profile first/)
+const gComplete = await asUser(G1, () => db.query(`select public.profile_is_complete() as done`))
+gComplete.rows[0]?.done === false ? ok('profile_is_complete() is false for a new Google account') : fail('profile_is_complete() is false for a new Google account', JSON.stringify(gComplete.rows))
+await asUser(G1, () => db.query(`update public.profiles set phone_number = '+919800000099', date_of_birth = '1996-06-06', blood_group = 'AB+', city = 'Madurai' where id = '${G1}'`))
+const gDir2 = await asUser(G1, () => db.query(`select count(*)::int as n from public.donor_directory`))
+gDir2.rows[0]?.n > 0 ? ok('after completing the profile the directory opens') : fail('after completing the profile the directory opens', JSON.stringify(gDir2.rows))
+await expectError('browsers cannot call profile_is_complete as anon', () => asAnon(() => db.query(`select public.profile_is_complete()`)), /permission denied/)
 
 console.log(failures ? `\n${failures} FAILED` : '\nALL DATABASE CHECKS PASSED')
 process.exit(failures ? 1 : 0)

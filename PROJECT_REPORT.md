@@ -76,9 +76,9 @@ Browser (React SPA)
   ├─ Turnstile ───► challenges.cloudflare.com (only when a site key is set)
   └─ fetch ──────► OpenStreetMap Nominatim (reverse geocode city, optional)
 Supabase Postgres
-  ├─ 17 tables, RLS on all, column-level grants, 38 policies
+  ├─ 17 tables, RLS on all, column-level grants, 39 policies
   │  (24 access rules + 14 restrictive two-step rules)
-  ├─ 27 functions (11 RPCs, 5 access/notify helpers, 11 trigger/helper functions)
+  ├─ 28 functions (11 RPCs, 6 access/notify helpers, 11 trigger/helper functions)
   └─ 8 triggers (directory sync, email binding, verification reset,
      transition guard, rate limit, timestamps, audit log, application cap)
 Hospital tables from the earlier model (partners, coordinators, eligibility,
@@ -228,12 +228,14 @@ with `CANCELLED` possible from any non-final state (legacy `OPEN` → `REVIEWED`
 
 ### Configuration
 
-- Schema source: `supabase/migrations/` (12 files), all applied live and recorded
-  in `supabase_migrations.schema_migrations` (7–12 on 25–26 Nov 2026;
+- Schema source: `supabase/migrations/` (13 files), all applied live and recorded
+  in `supabase_migrations.schema_migrations` (7–13 on 25–26 Nov 2026;
   9 fixes security-review findings: blocks cannot be detected, reports name
   only your own requests, contacts and chat close 7 days after the need;
   10 shows directory names as first name + last initial; 11 treats tabs and
-  Unicode spaces as spaces; 12 shows the full name, as the owner asked).
+  Unicode spaces as spaces; 12 shows the full name, as the owner asked;
+  13 makes the database refuse the directory and p2p actions until a profile
+  has blood group, phone, date of birth and city).
   Single-file equivalent: `supabase/supabase_all_in_one.sql`.
 - Realtime publication `supabase_realtime` includes `public.notifications`.
 - Auth: email/password enabled; TOTP two-step available; Google provider
