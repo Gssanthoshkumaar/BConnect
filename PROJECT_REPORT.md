@@ -1,6 +1,6 @@
 # B Connect — Project Report
 
-**Version:** 0.1.0 (pilot) · **Report date:** 2026-11-25
+**Version:** 0.1.0 (pilot) · **Report date:** 2026-11-26 · **Live site:** https://b-connects.vercel.app
 **Live database:** Supabase project `kkcwwbcmgvgmywsrvysj` (PostgreSQL 17.12)
 
 ---
@@ -14,7 +14,9 @@ finds compatible donors and asks one directly; the donor accepts or declines;
 only after acceptance do the two people see each other's name, phone and email
 (address only if its owner allows it) and chat to arrange the donation at a
 licensed blood bank or hospital. Donor phone numbers are never published in
-lists.
+lists. A signed-in member must have a complete donor profile (blood group,
+phone, date of birth, city) before using any donor feature, whether they
+signed up by email or with Google.
 
 Objectives:
 
@@ -77,7 +79,7 @@ Browser (React SPA)
   └─ fetch ──────► OpenStreetMap Nominatim (reverse geocode city, optional)
 Supabase Postgres
   ├─ 17 tables, RLS on all, column-level grants, 39 policies
-  │  (24 access rules + 14 restrictive two-step rules)
+  │  (24 access rules + 14 restrictive two-step rules + 1 complete-profile rule)
   ├─ 28 functions (11 RPCs, 6 access/notify helpers, 11 trigger/helper functions)
   └─ 8 triggers (directory sync, email binding, verification reset,
      transition guard, rate limit, timestamps, audit log, application cap)
@@ -91,17 +93,18 @@ matches, blood_requests) remain in the database, unused by the app.
 .
 ├─ src/
 │  ├─ main.jsx, App.jsx, index.css
-│  ├─ pages/          17 route components (Home, FindBlood, RequestBlood, Dashboard, …)
+│  ├─ pages/          16 route components (Home, FindBlood, RequestBlood, Dashboard, CompleteProfile, …)
 │  ├─ components/     PageShell, AuthCard, AppRoutes, ErrorBoundary, LanguageSwitch,
 │  │                  TwoStepPrompt/Settings, YourDataSettings, CaptchaField, …
 │  ├─ lib/            supabaseClient, useAppData, useLocationSetting, i18n, mfa,
-│  │                  captcha, accountApi, pilotApi, utils, validation, …
+│  │                  captcha, accountApi, p2pApi, authReturn, profileCompletion,
+│  │                  safeRedirect, utils, validation, …
 │  ├─ data/           partner hospitals, quotes, i18n/ta (Tamil dictionary)
 │  ├─ assets/auth/    sign-in artwork (AVIF/WebP, 1x/2x; login, register, recovery)
 │  └─ test/           page, form, account, two-step, Tamil and accessibility tests
 ├─ e2e/               Playwright browser tests + fakeSupabase.js
 ├─ supabase/
-│  ├─ migrations/     7 versioned migrations (source of truth)
+│  ├─ migrations/     13 versioned migrations (source of truth)
 │  ├─ supabase_all_in_one.sql   the final schema in one re-runnable script
 │  └─ legacy-sql/     superseded hand-run helpers (do not run)
 ├─ scripts/           test-db.mjs, test-all-in-one.mjs, verify-migrations.mjs,
@@ -117,7 +120,7 @@ matches, blood_requests) remain in the database, unused by the app.
 ```
 
 About 6,900 lines of application code (JS/JSX, excluding tests) and a
-600-entry Tamil dictionary.
+670-entry Tamil dictionary.
 
 ## 4. Front end
 
@@ -142,8 +145,18 @@ About 6,900 lines of application code (JS/JSX, excluding tests) and a
   Accept/Decline, contact card, live chat, block and report), Profile,
   Settings (alerts, city, language, contact sharing, blocked people,
   two-step verification, your data, help & safety), Legal pages,
-  Login/Register/Forgot/Reset (shared card), 404. Old hospital addresses
+  Login/Register/Forgot/Reset (shared card), Complete your profile
+  (`/complete-profile`, the same card), 404. Old hospital addresses
   (`/coordinator`, `/partner-apply`, `/request/:id`) redirect to the dashboard.
+- **Complete your profile** — a Google account arrives with only a name and
+  an email. `ProtectedRoute` (and the home page) send any signed-in account
+  missing blood group, phone, date of birth or city to `/complete-profile`,
+  which asks for those plus country/state, the optional "list me" box and the
+  terms box, with the same rules as email sign-up (18+), then returns to the
+  page the person wanted. Privacy, Terms, Safety and Settings stay open.
+- **Sign-in errors** — when Supabase returns from Google or an email link
+  with `?error=…`, `authReturn.js` takes it out of the address bar and the
+  login page says "Sign-in did not finish…" (or that the link expired).
 - **Request dialog** — accessible modal (bottom sheet on phones): blood group,
   units, city and hospital/blood bank, IST date and time, optional message,
   safety note; sends to each chosen donor with its own idempotency key and
@@ -174,7 +187,7 @@ About 6,900 lines of application code (JS/JSX, excluding tests) and a
 | Table | Purpose | Browser access |
 | --- | --- | --- |
 | `profiles` | Each user's private profile (name, phone, blood group, DOB, city, availability) | Own row only; insert/update of safe columns |
-| `donor_directory` | Pseudonymous projection of opted-in donors (no contact data) | Available donors + own entry; 8 safe columns |
+| `donor_directory` | Projection of opted-in donors: name, blood group, city (no contact data) | Available donors + own entry, complete profiles only; 8 safe columns |
 | `blood_requests` *(legacy, unused)* | Emergency requests with status workflow | Requester + two-step-verified partner coordinators read; coordinators update workflow columns |
 | `notifications` | In-app alerts | Own alerts; may mark read |
 | `donation_history` | Donation records | Own records, read-only |
@@ -193,7 +206,8 @@ About 6,900 lines of application code (JS/JSX, excluding tests) and a
 
 Every user-data table also has a restrictive `<table>_require_mfa` policy: an
 account with a verified authenticator app gets no rows from a password-only
-session.
+session. `donor_directory` has one more restrictive policy,
+`donor_directory_require_complete_profile`: an incomplete profile sees no donors.
 
 ### Functions and triggers
 
@@ -209,7 +223,9 @@ session.
 | `get_donation_contacts(uuid)` | RPC (authenticated) | The other person's name, phone, email, city, address (if shared) — accepted requests only |
 | `send_donation_message(uuid, text)` | RPC (authenticated) | Accepted requests only, ≤1000 characters, ≤20 per minute; alerts the other person |
 | `set_user_block(uuid, bool)` / `report_user(uuid, uuid, text)` | RPC (authenticated) | Block (closes open requests) / report misuse |
-| `p2p_caller()`, `p2p_is_blocked()`, `p2p_notify()` | Helpers (not callable) | Sign-in + two-step check, block check, typed alerts |
+| `p2p_caller()`, `p2p_is_blocked()`, `p2p_notify()` | Helpers (not callable) | Sign-in + two-step + complete-profile check, block check, typed alerts |
+| `profile_is_complete()` | Access helper | True once the caller's profile has a valid blood group, phone, date of birth and city |
+| `directory_display_name(text, uuid)` | Helper (not callable by anon) | The directory label: the name with whitespace normalised, or "Donor 1a2b3c4d" |
 | `is_active_coordinator(uuid)` | Access helper (legacy) | Active membership **and** a two-step (`aal2`) session |
 | `session_meets_mfa()` | Access helper | False for a password-only session of an account with two-step |
 | `is_valid_blood_group(text)` | Helper | The eight ABO/Rh groups |
@@ -238,9 +254,12 @@ with `CANCELLED` possible from any non-final state (legacy `OPEN` → `REVIEWED`
   has blood group, phone, date of birth and city).
   Single-file equivalent: `supabase/supabase_all_in_one.sql`.
 - Realtime publication `supabase_realtime` includes `public.notifications`.
-- Auth: email/password enabled; TOTP two-step available; Google provider
-  disabled; CAPTCHA off until Turnstile keys are added; Site URL and
-  redirects set to local development until a production domain exists.
+- Auth: email/password and Google enabled (OAuth client "B Connect web");
+  TOTP two-step available; CAPTCHA off until Turnstile keys are added; Site
+  URL `https://b-connects.vercel.app`, redirects for it and localhost.
+- Data: all test accounts and rows deleted on 26 Nov 2026 in one transaction
+  (4 accounts, 4 profiles, 3 listings, 2 requests, 11 messages, 15 alerts);
+  schema, policies, functions and migration history kept.
 
 ## 6. API endpoints and integrations
 
@@ -262,8 +281,9 @@ the service role (operator tooling, not part of this repository).
 
 - **Authentication** — Supabase Auth with email + password (8+ characters),
   email confirmation, password reset by email link (the reset form opens only
-  from a real recovery link), optional Google OAuth, optional Turnstile bot
-  check. **Two-step verification** with an authenticator app: set up in
+  from a real recovery link), Google OAuth (followed by "Complete your
+  profile" for a new account; Supabase links a Google login to an existing
+  account with the same verified email), optional Turnstile bot check. **Two-step verification** with an authenticator app: set up in
   Settings (QR code or key), asked for at every log-in, required for
   coordinators. Sign-out falls back to a local sign-out when offline.
 - **Authorisation** — Postgres row-level security on all 14 tables,
@@ -272,7 +292,8 @@ the service role (operator tooling, not part of this repository).
   (server-provisioned) and need an `aal2` session. Accounts with two-step get
   nothing from a password-only session (restrictive policies).
 - **Client routing** — `ProtectedRoute` sends signed-out users to `/login` with a
-  same-origin return path; signed-in users are redirected away from Login and
+  same-origin return path (`safeRedirect`: never `//host` or `/\host`), and
+  incomplete profiles to `/complete-profile`; signed-in users are redirected away from Login and
   Register; while a code is required, the code screen replaces every page.
 
 ## 8. Security implementation
@@ -281,6 +302,9 @@ the service role (operator tooling, not part of this repository).
 - Two-step enforced in the database: `is_active_coordinator()` and
   `session_meets_mfa()`; the export and delete functions refuse a
   password-only session of a two-step account.
+- Complete profile enforced in the database: `profile_is_complete()` closes
+  the directory (restrictive policy) and every person-to-person RPC (through
+  `p2p_caller()`), so skipping the form in the browser gains nothing.
 - Column-level grants: browsers can never set `verified`, `is_admin`, points,
   badges, donation counts, review fields, or stage timestamps.
 - `SECURITY DEFINER` functions pin `search_path`, check `auth.uid()` and
@@ -309,13 +333,14 @@ the service role (operator tooling, not part of this repository).
 | Accept / decline | One tap for the donor; the requester is told to try another donor if declined |
 | Contacts and chat | Tap-to-call, email, address if shared; live chat; block and report |
 | Chat-style notifications | One row per person, unread counts, filter chips |
-| Donor profile | Opt-in listing, location by GPS or list, private notes |
+| Donor profile | Opt-in listing (hiding asks "Keep me listed / Yes, hide me"), location by GPS or list, private notes |
+| Complete your profile | One-time form for Google sign-ups; same details and 18+ rule as email sign-up; enforced by the database |
 | Notifications | Realtime pop-up, unread badge, mark read / mark all read |
 | Two-step verification | QR-code setup, code at log-in, database-enforced, coordinator gate |
 | Your data | JSON download of everything held; self-service account deletion with safety checks |
 | English / தமிழ் | One-tap switch in the header and Settings, saved on the device, Tamil loaded on demand |
 | Help and safety | Blood-compatibility guide, NBTC eligibility, 112/108 |
-| Sign-in experience | Card with original pointillist artwork, soft blended background, floating labels, Google button |
+| Sign-in experience | Card with original pointillist artwork, soft blended background, floating labels, working Google button, clear message when sign-in fails |
 
 ## 10. Environment variables and configuration
 
@@ -329,31 +354,36 @@ Set them in `.env` for local development (copy `.env.example`) and in the
 hosting provider for production. **Never** use the service-role key in the
 front end. Set the Turnstile site key in Vercel **before** adding its secret
 key in Supabase (Authentication → Attack Protection), or every sign-in fails.
-Other configuration: Supabase Auth URL configuration, Google provider
-(optional), and the CSP host in `vercel.json`.
+Other configuration: Supabase Auth URL configuration (Site URL and
+`https://<domain>/**`), the Google provider (Client ID + Secret from a Google
+Cloud "Web application" client whose redirect URI is
+`https://<project-ref>.supabase.co/auth/v1/callback`), and the CSP host in
+`vercel.json`.
 
 ## 11. Testing procedures and results
 
-| Suite | Command | Result (2026-11-24) |
+| Suite | Command | Result (2026-11-26) |
 | --- | --- | --- |
 | Lint | `npm run lint` | Clean |
-| Translations | `npm run check:i18n` | 457 translated strings, 658 Tamil entries, none missing or unused |
-| Unit, component, accessibility | `npm run test:run` | 132 / 132 passing (22 files) |
-| Migration structure | `npm run verify:migrations` | 9 / 9 verified |
+| Translations | `npm run check:i18n` | 464 translated strings, 670 Tamil entries, none missing or unused |
+| Unit, component, accessibility | `npm run test:run` | 144 / 144 passing (24 files) |
+| Migration structure | `npm run verify:migrations` | 13 / 13 verified |
 | Vercel configuration | `npm run verify:vercel` | 24 / 24 checks |
-| Database behaviour (migrations) | `npm run test:db` | 156 / 156 checks passing, allowed and denied cases as real users |
-| Single-file schema parity | `npm run test:all-in-one` | Identical in 10 catalog areas; re-runnable; 140 / 140 DB checks on it |
+| Database behaviour (migrations) | `npm run test:db` | 180 / 180 checks passing, allowed and denied cases as real users |
+| Single-file schema parity | `npm run test:all-in-one` | Identical in 10 catalog areas; re-runnable; 156 / 156 DB checks on it |
 | Build | `npm run build` | Passing |
-| Browser (end to end) | `npm run test:e2e` | 24 / 24 passing (12 flows × laptop 1280×610 and phone 375×667), fake Supabase |
+| Browser (end to end) | `npm run test:e2e` | 28 / 28 passing (14 flows × laptop 1280×610 and phone 375×667), fake Supabase |
 | Dependency audit | `npm audit` | 0 vulnerabilities |
-| Live smoke test | `scripts/live-smoke-test.sql` | 33 / 33 PASS on the live project after migrations 7, 8 and 9 (25 Nov 2026), rolled back, no data left |
+| Live smoke test | `scripts/live-smoke-test.sql` | 34 / 34 PASS on the live project after migration 13 and again after the data reset (26 Nov 2026), rolled back, no data left |
 
 The browser tests cover: home and emergency numbers, protected-route
 redirect, registration validation, forgot password, the Tamil switch (and the
 English-only parts), log-in card fit, wrong then right password, the
 two-step code, asking a donor from Find blood, a donor accepting then
-calling and chatting, no page wider than a phone in Tamil, and data download
-plus account deletion.
+calling and chatting, no page wider than a phone in Tamil, data download
+plus account deletion, a failed Google sign-in landing on the login page
+with a message, and a Google account being sent to "Complete your profile"
+(also from the home page) and returning after saving.
 
 CI (`.github/workflows/ci.yml`) runs two jobs on every pull request and every
 push to `main`: **quality** (lint, translations, tests, migration and Vercel
@@ -384,11 +414,13 @@ report is uploaded when a test fails).
 ## 13. Known limitations and future improvements
 
 Limitations:
-- Not deployed yet (Vercel-ready); Auth URLs point to localhost until a domain exists.
 - Person-to-person contact carries risks (harassment, payment offers): limits,
   blocking and reporting exist, but reports are reviewed by hand.
-- Google sign-in disabled until an OAuth client is configured; CAPTCHA off
-  until Turnstile keys are added.
+- CAPTCHA off until Turnstile keys are added.
+- The 18+ rule is checked by the form; the database checks only that a date
+  of birth is present.
+- Google's consent screen shows the Supabase address
+  (`kkcwwbcmgvgmywsrvysj.supabase.co`); a custom auth domain is a paid add-on.
 - Tamil translations need a native-speaker review; Hindi not started.
 - Email-confirmation round trip has not been tested with a real inbox.
 - The donor directory is loaded to the browser (paged, up to 10,000 rows) and
@@ -411,3 +443,10 @@ verification enforced by the database; Playwright browser tests in CI; crash
 screen (error boundary); `App.jsx` split into hooks; new pointillist sign-in
 artwork on a soft blended background; phone layout (compact header,
 icon-only bottom bar, tidy footer).
+
+Done on 25–26 Nov 2026: person-to-person requests and chat (migrations 8–9);
+donor names in Find blood (10–12) and your own entry hidden; one-tap hide
+replaced by a confirmation; Google sign-in live, with a clear message when it
+fails and a database-enforced "Complete your profile" step (13); deployment
+to https://b-connects.vercel.app; all test data removed from the live
+project.
