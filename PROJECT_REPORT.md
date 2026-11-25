@@ -228,8 +228,10 @@ with `CANCELLED` possible from any non-final state (legacy `OPEN` → `REVIEWED`
 
 ### Configuration
 
-- Schema source: `supabase/migrations/` (8 files), all applied live and recorded
-  in `supabase_migrations.schema_migrations` (7 and 8 on 25 Nov 2026).
+- Schema source: `supabase/migrations/` (9 files), all applied live and recorded
+  in `supabase_migrations.schema_migrations` (7, 8 and 9 on 25 Nov 2026;
+  9 fixes security-review findings: blocks cannot be detected, reports name
+  only your own requests, contacts and chat close 7 days after the need).
   Single-file equivalent: `supabase/supabase_all_in_one.sql`.
 - Realtime publication `supabase_realtime` includes `public.notifications`.
 - Auth: email/password enabled; TOTP two-step available; Google provider
@@ -333,14 +335,14 @@ Other configuration: Supabase Auth URL configuration, Google provider
 | Lint | `npm run lint` | Clean |
 | Translations | `npm run check:i18n` | 457 translated strings, 658 Tamil entries, none missing or unused |
 | Unit, component, accessibility | `npm run test:run` | 132 / 132 passing (22 files) |
-| Migration structure | `npm run verify:migrations` | 8 / 8 verified |
+| Migration structure | `npm run verify:migrations` | 9 / 9 verified |
 | Vercel configuration | `npm run verify:vercel` | 24 / 24 checks |
-| Database behaviour (migrations) | `npm run test:db` | 150 / 150 checks passing, allowed and denied cases as real users |
-| Single-file schema parity | `npm run test:all-in-one` | Identical in 10 catalog areas; re-runnable; 136 / 136 DB checks on it |
+| Database behaviour (migrations) | `npm run test:db` | 156 / 156 checks passing, allowed and denied cases as real users |
+| Single-file schema parity | `npm run test:all-in-one` | Identical in 10 catalog areas; re-runnable; 140 / 140 DB checks on it |
 | Build | `npm run build` | Passing |
 | Browser (end to end) | `npm run test:e2e` | 24 / 24 passing (12 flows × laptop 1280×610 and phone 375×667), fake Supabase |
 | Dependency audit | `npm audit` | 0 vulnerabilities |
-| Live smoke test | `scripts/live-smoke-test.sql` | 33 / 33 PASS on the live project after migrations 7 and 8 (25 Nov 2026), rolled back, no data left |
+| Live smoke test | `scripts/live-smoke-test.sql` | 33 / 33 PASS on the live project after migrations 7, 8 and 9 (25 Nov 2026), rolled back, no data left |
 
 The browser tests cover: home and emergency numbers, protected-route
 redirect, registration validation, forgot password, the Tamil switch (and the

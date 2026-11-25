@@ -32,6 +32,10 @@ The migration is intentionally not applied automatically by this repository beca
 
 **Reports.** Members can report each other; review them in the SQL editor with `select * from public.abuse_reports order by created_at desc;`. For payment offers or harassment, suspend the account in Supabase Auth.
 
+### Migration 9: security-review fixes (applied 2026-11-25)
+
+`20261125120000_p2p_review_fixes.sql` changes four functions only (no tables): a blocked member gets the same answer as for an unlisted donor; a report may name only a request between the two people; contact details and chat close 7 days after the time the blood was needed. Apply after migration 8, then run the smoke test.
+
 ## Privacy requests and two-step resets
 
 - **Data export and deletion** are self-service in Settings → Your data. Deletion is refused while the person has a request in progress, is the matched donor of one, or is an active coordinator: close the request or revoke the membership first, then ask them to retry.

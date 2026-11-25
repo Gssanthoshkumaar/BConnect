@@ -63,7 +63,7 @@ There is no TypeScript; ESLint is the static check.
     loaded only when chosen), `accountApi.js` (data export, account deletion),
     `mfa.js` (authenticator-app two-step), `captcha.js` (Cloudflare Turnstile).
 - `src/data/` static content (partner hospitals list, Tamil/English quotes).
-- `supabase/migrations/` the only schema source of truth (8 files, all
+- `supabase/migrations/` the only schema source of truth (9 files, all
   applied live). Hospital tables (`blood_requests`, partners, coordinators, …)
   stay in the database, unused by the app.
   `supabase/supabase_all_in_one.sql` is the same final schema in one file.
@@ -104,7 +104,9 @@ Routes: `/`, `/login`, `/register`, `/forgot-password`, `/reset-password`,
   `donation_requests`, `donation_messages`, `user_blocks`, `abuse_reports`.
 - Contact details come only from `get_donation_contacts(request_id)`: the
   OTHER person's details, for an ACCEPTED request, address only if their
-  `share_address` is on. Never add phone/email/address to any list query.
+  `share_address` is on, and only until 7 days after `needed_by` (chat too).
+  A blocked person sees the same answer as for an unlisted donor.
+  Never add phone/email/address to any list query.
 - Alerts are written only by the database (`p2p_notify`), with `kind`
   (REQUEST, ACCEPTED, DECLINED, MESSAGE, GENERAL) and `actor_id`.
 - Legacy coordinator checks use `is_active_coordinator()` (needs `aal2`).

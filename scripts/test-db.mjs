@@ -98,6 +98,8 @@ if (ALL_IN_ONE) {
   await expectOk('privacy rights and MFA migration is re-runnable', async () => db.exec(await read('supabase/migrations/20261124150000_privacy_rights_and_mfa.sql')))
   await expectOk('person-to-person migration applies', async () => db.exec(await read('supabase/migrations/20261125100000_person_to_person_requests.sql')))
   await expectOk('person-to-person migration is re-runnable', async () => db.exec(await read('supabase/migrations/20261125100000_person_to_person_requests.sql')))
+  await expectOk('review-fixes migration applies', async () => db.exec(await read('supabase/migrations/20261125120000_p2p_review_fixes.sql')))
+  await expectOk('review-fixes migration is re-runnable', async () => db.exec(await read('supabase/migrations/20261125120000_p2p_review_fixes.sql')))
 }
 const unindexed = await db.query(`select c.conrelid::regclass::text as tbl, a.attname as col from pg_constraint c
   join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
@@ -378,6 +380,10 @@ await expectError('outsiders cannot read contact details', () => asUser(P3, () =
 
 await expectOk('requester sends a message', () => asUser(P1, () => db.query(`select public.send_donation_message('${pdr?.id}', 'Thank you! I will be at the blood bank at 10.')`)))
 await expectOk('donor replies', () => asUser(P2, () => db.query(`select public.send_donation_message('${pdr?.id}', 'See you there')`)))
+await db.exec(`update public.donation_requests set needed_by = now() - interval '8 days' where id = '${pdr?.id}'`)
+await expectError('contacts close 7 days after the need', () => asUser(P1, () => db.query(`select * from public.get_donation_contacts('${pdr?.id}')`)), /request has ended/)
+await expectError('chat closes 7 days after the need', () => asUser(P1, () => db.query(`select public.send_donation_message('${pdr?.id}', 'still there?')`)), /request has ended/)
+await db.exec(`update public.donation_requests set needed_by = now() + interval '1 day' where id = '${pdr?.id}'`)
 const pthread = await asUser(P2, () => db.query(`select body from public.donation_messages where request_id = '${pdr?.id}' order by created_at`))
 pthread.rows.length === 2 ? ok('both people read the conversation') : fail('both people read the conversation', pthread.rows.length)
 const poutsiderThread = await asUser(P3, () => db.query(`select body from public.donation_messages`))
@@ -392,11 +398,14 @@ pexp.rows[0]?.d?.messages?.length === 2 && pexp.rows[0]?.d?.donation_requests?.l
 
 await expectError('cannot report a stranger', () => asUser(P3, () => db.query(`select public.report_user('${P1}', null, 'spam messages')`)), /in contact with/)
 await expectOk('participant can report the other person', () => asUser(P1, () => db.query(`select public.report_user('${P2}', '${pdr?.id}', 'asked for money')`)))
+const otherReq = await db.query(`select id from public.blood_requests limit 1`)
+await expectError('a report cannot name an unrelated request', () => asUser(P1, () => db.query(`select public.report_user('${P2}', '${otherReq.rows[0]?.id || '00000000-0000-4000-8000-0000000000ff'}', 'asked for money')`)), /not between you and this person/)
 await expectOk('donor blocks the requester', () => asUser(P2, () => db.query(`select public.set_user_block('${P1}', true)`)))
 const pafterBlock = await db.query(`select status from public.donation_requests where id = '${pdr?.id}'`)
 pafterBlock.rows[0]?.status === 'CANCELLED' ? ok('blocking closes the open request') : fail('blocking closes the open request', JSON.stringify(pafterBlock.rows))
 await expectError('blocked person cannot message', () => asUser(P1, () => db.query(`select public.send_donation_message('${pdr?.id}', 'hello?')`)), /after the donor accepts|cannot message/)
-await expectError('blocked person cannot send a new request', () => send(P1, P2), /cannot send a request/)
+await expectError('a blocked person cannot tell they were blocked', () => send(P1, P2), /This donor is not available right now/)
+await expectError('the blocker is told how to undo the block', () => send(P2, P1), /You have blocked this person/)
 await expectOk('donor unblocks', () => asUser(P2, () => db.query(`select public.set_user_block('${P1}', false)`)))
 
 for (const donor of DONORS.slice(0, 3)) await send(P1, donor)

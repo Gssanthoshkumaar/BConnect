@@ -2,7 +2,7 @@
 -- B Connect — complete database schema in one file
 -- =============================================================================
 --
--- The final state of all eight files in supabase/migrations/ (2026-08-14 to
+-- The final state of all nine files in supabase/migrations/ (2026-08-14 to
 -- 2026-11-24), written as one script that can be pasted into the Supabase SQL
 -- Editor and run as a whole.
 --
@@ -1385,8 +1385,13 @@ begin
   if not found then
     raise exception 'This donor is not available right now. Try another donor.' using errcode = '22023';
   end if;
-  if public.p2p_is_blocked(caller, p_donor_id) then
-    raise exception 'You cannot send a request to this person' using errcode = '22023';
+  -- Someone who was blocked must not be able to tell: they get the same answer
+  -- as for an unlisted donor. The person who blocked gets a useful hint.
+  if exists (select 1 from public.user_blocks where blocker_id = caller and blocked_id = p_donor_id) then
+    raise exception 'You have blocked this person. Unblock them in Settings to send a request.' using errcode = '22023';
+  end if;
+  if exists (select 1 from public.user_blocks where blocker_id = p_donor_id and blocked_id = caller) then
+    raise exception 'This donor is not available right now. Try another donor.' using errcode = '22023';
   end if;
   if not public.is_valid_blood_group(p_blood_group) then
     raise exception 'Choose a valid blood group' using errcode = '22023';
@@ -1521,6 +1526,11 @@ begin
   if target.status <> 'ACCEPTED' then
     raise exception 'Contact details are shared only after the donor accepts' using errcode = '22023';
   end if;
+  -- Contact details and chat are for arranging one donation, not forever:
+  -- they close 7 days after the time the blood was needed.
+  if coalesce(target.needed_by, target.responded_at, target.created_at) + interval '7 days' < now() then
+    raise exception 'This request has ended, so contact details and chat are closed' using errcode = '22023';
+  end if;
   other := case when caller = target.requester_id then target.donor_id else target.requester_id end;
   if public.p2p_is_blocked(caller, other) then
     raise exception 'Contact details are not available' using errcode = '22023';
@@ -1557,6 +1567,11 @@ begin
   end if;
   if target.status <> 'ACCEPTED' then
     raise exception 'You can chat only after the donor accepts' using errcode = '22023';
+  end if;
+  -- Contact details and chat are for arranging one donation, not forever:
+  -- they close 7 days after the time the blood was needed.
+  if coalesce(target.needed_by, target.responded_at, target.created_at) + interval '7 days' < now() then
+    raise exception 'This request has ended, so contact details and chat are closed' using errcode = '22023';
   end if;
   other := case when caller = target.requester_id then target.donor_id else target.requester_id end;
   if public.p2p_is_blocked(caller, other) then
@@ -1622,6 +1637,14 @@ begin
     where (requester_id = caller and donor_id = p_user_id) or (requester_id = p_user_id and donor_id = caller)
   ) then
     raise exception 'You can report only people you have been in contact with' using errcode = '22023';
+  end if;
+  -- A report may name only a request between these two people.
+  if p_request_id is not null and not exists (
+    select 1 from public.donation_requests
+    where id = p_request_id
+      and ((requester_id = caller and donor_id = p_user_id) or (requester_id = p_user_id and donor_id = caller))
+  ) then
+    raise exception 'That request is not between you and this person' using errcode = '22023';
   end if;
   if char_length(btrim(coalesce(p_reason, ''))) not between 3 and 500 then
     raise exception 'Describe the problem in a few words' using errcode = '22023';

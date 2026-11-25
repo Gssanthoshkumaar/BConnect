@@ -87,6 +87,21 @@ const migrations = [
     ],
     forbidden: ['using (true)', 'grant all', 'drop policy', 'drop table', 'grant insert on public.donation_messages'],
   },
+  {
+    file: 'supabase/migrations/20261125120000_p2p_review_fixes.sql',
+    required: [
+      'function public.send_donation_request(',
+      'function public.report_user(',
+      "this donor is not available right now. try another donor.",
+      'that request is not between you and this person',
+      "interval '7 days' < now()",
+      'function public.get_donation_contacts(',
+      'public.p2p_caller()',
+      'set search_path = public, pg_temp',
+      'revoke all on function public.report_user(uuid, uuid, text) from public, anon',
+    ],
+    forbidden: ['you cannot send a request to this person', 'using (true)', 'grant all', 'drop '],
+  },
 ]
 
 const files = await readdir('supabase/migrations')

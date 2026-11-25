@@ -113,6 +113,8 @@ export default {
   'Choose another person': 'வேறொருவரைத் தேர்ந்தெடுங்கள்',
   'You can report only people you have been in contact with': 'நீங்கள் தொடர்பில் இருந்தவர்கள் மீது மட்டுமே புகார் செய்ய முடியும்',
   'Describe the problem in a few words': 'சிக்கலைச் சில சொற்களில் விவரியுங்கள்',
+  'That request is not between you and this person': "அந்தக் கோரிக்கை உங்களுக்கும் இவருக்கும் இடையிலானது அல்ல",
+  'This request has ended, so contact details and chat are closed': "இந்தக் கோரிக்கை முடிந்துவிட்டது; தொடர்பு விவரங்களும் உரையாடலும் மூடப்பட்டன",
   'Too many reports today': 'இன்று மிக அதிகமான புகார்கள்',
 }
 
@@ -136,5 +138,5 @@ export const INDIRECT = [
   'Conversation not found', 'You can chat only after the donor accepts', 'You cannot message this person',
   'Write a message of up to 1000 characters', 'You are sending messages too quickly. Wait a moment.',
   'Choose another person', 'You can report only people you have been in contact with',
-  'Describe the problem in a few words', 'Too many reports today',
+  'Describe the problem in a few words', 'That request is not between you and this person', 'This request has ended, so contact details and chat are closed', 'Too many reports today',
 ]

@@ -64,7 +64,7 @@ Never put a **service-role** key in the front end or in `.env` files that ship t
 | `npm run test:run` | Vitest unit, component and axe accessibility tests (132) |
 | `npm run verify:migrations` | Structural safety checks on every migration |
 | `npm run verify:vercel` | Checks `vercel.json` (build, routing, caching, security headers, CSP ↔ Supabase URL) |
-| `npm run test:db` | Applies all migrations to an in-memory Postgres and tests RLS, grants, triggers and RPCs as real users (150 checks) |
+| `npm run test:db` | Applies all migrations to an in-memory Postgres and tests RLS, grants, triggers and RPCs as real users (156 checks) |
 | `npm run test:all-in-one` | Proves `supabase/supabase_all_in_one.sql` builds the same database, then runs the DB tests against it |
 | `npm run check` | All of the above plus the build — the pre-merge quality gate (also run by CI) |
 | `npm run test:e2e` | Playwright browser tests on the production build at 1280×610 and 375×667, against a fake Supabase (24) |
@@ -81,8 +81,9 @@ The schema is versioned in `supabase/migrations/` and applied in order with `sup
 6. `20261124100000_second_pass_hardening.sql` — verification reset on self-edits, opt-in default, expiring contact releases, race-safe rate limits, database-clock timestamps.
 7. `20261124150000_privacy_rights_and_mfa.sql` — `export_my_data()` and `delete_my_account()` (DPDP Act), coordinators need a two-step session, and accounts with two-step get nothing from a password-only session.
 8. `20261125100000_person_to_person_requests.sql` — direct requests (`send_donation_request`, `respond_to_donation_request`, `cancel_donation_request`), contact sharing after acceptance (`get_donation_contacts`), chat (`donation_messages`, `send_donation_message`), blocks and reports, typed alerts.
+9. `20261125120000_p2p_review_fixes.sql` — security-review fixes: blocks cannot be detected, reports may name only your own requests, contacts and chat close 7 days after the need.
 
-All eight migrations are applied to the live project (7 and 8 on 25 Nov 2026, with the live smoke test passing 33 / 33). The old hospital tables stay in the database, unused by the app. **One-file alternative:** [`supabase/supabase_all_in_one.sql`](supabase/supabase_all_in_one.sql) contains the whole final schema (17 tables, 26 functions, 8 triggers, 38 RLS policies, grants, Realtime). It is re-runnable, drops nothing and runs in one transaction. `scripts/live-smoke-test.sql` checks the signed-in journeys on a live project (33 checks) and rolls everything back.
+All nine migrations are applied to the live project (7, 8 and 9 on 25 Nov 2026; the live smoke test passes 33 / 33). The old hospital tables stay in the database, unused by the app. **One-file alternative:** [`supabase/supabase_all_in_one.sql`](supabase/supabase_all_in_one.sql) contains the whole final schema (17 tables, 26 functions, 8 triggers, 38 RLS policies, grants, Realtime). It is re-runnable, drops nothing and runs in one transaction. `scripts/live-smoke-test.sql` checks the signed-in journeys on a live project (33 checks) and rolls everything back.
 
 Do not run the old helpers in `supabase/legacy-sql/`.
 
