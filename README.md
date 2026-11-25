@@ -6,7 +6,7 @@
 
 ## Features
 
-- **Find blood** — choose the patient's blood group and see every compatible donor (red-cell compatibility, exact group first, your city first); filter by city or partner-reviewed donors. Donors appear only if they opted in, by first name and last-name initial ("Kumar S."); your own entry is not shown to you.
+- **Find blood** — choose the patient's blood group and see every compatible donor (red-cell compatibility, exact group first, your city first); filter by city or partner-reviewed donors. Donors appear only if they opted in, by name, blood group and city; your own entry is not shown to you.
 - **Ask donors directly** — a **Request** button on every donor card, or the Request blood page (pick up to 3 compatible donors). A short form: blood group, units, hospital or blood bank, IST deadline, message.
 - **Accept or decline** — the donor gets an alert and answers with one tap; a declined requester is told to try another donor.
 - **Contacts and chat** — after acceptance: tap-to-call phone, email, address (only if shared), and a live chat between the two people. Block and report are one tap away.
@@ -83,7 +83,7 @@ The schema is versioned in `supabase/migrations/` and applied in order with `sup
 8. `20261125100000_person_to_person_requests.sql` — direct requests (`send_donation_request`, `respond_to_donation_request`, `cancel_donation_request`), contact sharing after acceptance (`get_donation_contacts`), chat (`donation_messages`, `send_donation_message`), blocks and reports, typed alerts.
 9. `20261125120000_p2p_review_fixes.sql` — security-review fixes: blocks cannot be detected, reports may name only your own requests, contacts and chat close 7 days after the need.
 
-All eleven migrations are applied to the live project (7–11 on 25 Nov 2026; the live smoke test passes 33 / 33). The old hospital tables stay in the database, unused by the app. **One-file alternative:** [`supabase/supabase_all_in_one.sql`](supabase/supabase_all_in_one.sql) contains the whole final schema (17 tables, 27 functions, 8 triggers, 38 RLS policies, grants, Realtime). It is re-runnable, drops nothing and runs in one transaction. `scripts/live-smoke-test.sql` checks the signed-in journeys on a live project (33 checks) and rolls everything back.
+All twelve migrations are applied to the live project (7–12 on 25–26 Nov 2026; the live smoke test passes 33 / 33). The old hospital tables stay in the database, unused by the app. **One-file alternative:** [`supabase/supabase_all_in_one.sql`](supabase/supabase_all_in_one.sql) contains the whole final schema (17 tables, 27 functions, 8 triggers, 38 RLS policies, grants, Realtime). It is re-runnable, drops nothing and runs in one transaction. `scripts/live-smoke-test.sql` checks the signed-in journeys on a live project (33 checks) and rolls everything back.
 
 Do not run the old helpers in `supabase/legacy-sql/`.
 
@@ -128,7 +128,7 @@ docs/                  deployment, operations, audits, plans
 ## Safety commitments
 
 - No public donor phone numbers, emails, addresses, dates of birth, donation dates or medical notes.
-- Donors opt in to the directory (first name and last initial only) and can hide themselves at any time.
+- Donors opt in to the directory (name, blood group and city only) and can hide themselves at any time.
 - Contact details are shared only between the two people of an accepted request; the address only if its owner allows it.
 - Requests, answers and messages go through database functions with limits; people can block and report.
 - No browser-controlled admin, verification, reward or history permissions.

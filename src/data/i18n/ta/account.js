@@ -24,7 +24,7 @@ export default {
   'Not set — add it in your profile': "அமைக்கப்படவில்லை — சுயவிவரத்தில் சேர்க்கவும்",
   'Contact mobile (private)': 'தொடர்பு மொபைல் (தனிப்பட்டது)',
   'Not provided': 'வழங்கப்படவில்லை',
-  'You appear in Find blood with your first name, last initial, blood group and city.': 'இரத்தம் தேடுங்கள் பக்கத்தில் உங்கள் முதல் பெயர், கடைசிப் பெயரின் முதலெழுத்து, இரத்த வகை, நகரம் தெரியும்.',
+  'You appear in Find blood with your name, blood group and city.': 'இரத்தம் தேடுங்கள் பக்கத்தில் உங்கள் பெயர், இரத்த வகை, நகரம் தெரியும்.',
   'Hide yourself from Find blood? Nobody can send you a request until you list yourself again.': 'இரத்தம் தேடுங்கள் பக்கத்திலிருந்து உங்களை மறைக்கவா? மீண்டும் பட்டியலிடும் வரை யாரும் உங்களுக்குக் கோரிக்கை அனுப்ப முடியாது.',
   'Keep me listed': 'பட்டியலில் வை',
   'Yes, hide me': 'ஆம், மறை',

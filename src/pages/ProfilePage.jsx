@@ -187,7 +187,7 @@ export default function ProfilePage() {
                 <p className="text-base font-bold text-slate-900">{t('Donor availability')}</p>
                 <p className="mt-1 text-slate-600">
                   {isAvailable
-                    ? t('You appear in Find blood with your first name, last initial, blood group and city.')
+                    ? t('You appear in Find blood with your name, blood group and city.')
                     : t('You are hidden from the donor directory.')}
                 </p>
               </div>

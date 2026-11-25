@@ -23,7 +23,7 @@ Objectives:
 2. **Safety** — correct blood-group compatibility; eligibility is checked by
    the blood bank or hospital on the day, never by the app; limits, blocking
    and reporting curb misuse; paying for blood is banned.
-3. **Privacy** — donors opt in, appear by first name and last initial, and keep their
+3. **Privacy** — donors opt in, appear by name, blood group and city, and keep their
    contact details hidden until a match is approved; everyone can download or
    erase their own data (DPDP Act 2023).
 4. **Accessibility** — usable by everyone in India: mobile-first, simple
@@ -213,7 +213,7 @@ session.
 | `is_active_coordinator(uuid)` | Access helper (legacy) | Active membership **and** a two-step (`aal2`) session |
 | `session_meets_mfa()` | Access helper | False for a password-only session of an account with two-step |
 | `is_valid_blood_group(text)` | Helper | The eight ABO/Rh groups |
-| `sync_donor_directory_from_profile` | Trigger | Keeps the directory in sync; label = first name + last initial (`directory_display_name`) |
+| `sync_donor_directory_from_profile` | Trigger | Keeps the directory in sync; label = the person's name, whitespace normalised (`directory_display_name`) |
 | `bind_profile_email_to_identity` | Trigger | Profile email always comes from `auth.users` |
 | `reset_verification_on_identity_change` | Trigger | Self-edited blood group/DOB loses partner verification |
 | `enforce_blood_request_transition` | Trigger | Status workflow; only two-step coordinators; MATCHED needs eligibility + approval |
@@ -228,12 +228,12 @@ with `CANCELLED` possible from any non-final state (legacy `OPEN` → `REVIEWED`
 
 ### Configuration
 
-- Schema source: `supabase/migrations/` (11 files), all applied live and recorded
-  in `supabase_migrations.schema_migrations` (7–11 on 25 Nov 2026;
+- Schema source: `supabase/migrations/` (12 files), all applied live and recorded
+  in `supabase_migrations.schema_migrations` (7–12 on 25–26 Nov 2026;
   9 fixes security-review findings: blocks cannot be detected, reports name
   only your own requests, contacts and chat close 7 days after the need;
   10 shows directory names as first name + last initial; 11 treats tabs and
-  Unicode spaces as spaces so a full name can never show).
+  Unicode spaces as spaces; 12 shows the full name, as the owner asked).
   Single-file equivalent: `supabase/supabase_all_in_one.sql`.
 - Realtime publication `supabase_realtime` includes `public.notifications`.
 - Auth: email/password enabled; TOTP two-step available; Google provider
@@ -285,7 +285,7 @@ the service role (operator tooling, not part of this repository).
   revoke execute from `public`/`anon`; trigger functions are not callable.
 - Abuse controls: request rate limit and duplicate suppression, advisory-lock
   serialisation, partner-application cap, idempotency keys, optional CAPTCHA.
-- Privacy: directory shows first name + last initial only, opt-in by default off, contact releases
+- Privacy: directory shows name, blood group and city only, opt-in by default off, contact releases
   expire, identity-bound email, last-donation date never exposed; data export
   and account deletion for everyone.
 - Front end: no `dangerouslySetInnerHTML`, same-origin redirects only, friendly

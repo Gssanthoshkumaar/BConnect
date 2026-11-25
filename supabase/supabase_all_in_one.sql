@@ -2,7 +2,7 @@
 -- B Connect — complete database schema in one file
 -- =============================================================================
 --
--- The final state of all eleven files in supabase/migrations/ (2026-08-14 to
+-- The final state of all twelve files in supabase/migrations/ (2026-08-14 to
 -- 2026-11-24), written as one script that can be pasted into the Supabase SQL
 -- Editor and run as a whole.
 --
@@ -351,7 +351,7 @@ create index if not exists request_consents_requester_idx on public.request_cons
 
 -- Profiles -> pseudonymous directory. A donor without a confirmed blood group
 -- is not discoverable; the full name and donation date are never copied.
--- Directory label: first name and last-name initial ("Kumar S.").
+-- Directory label: the full name, whitespace normalised ("Kumar Selvam").
 create or replace function public.directory_display_name(p_full_name text, p_id uuid)
 returns text
 language sql
@@ -359,16 +359,13 @@ immutable
 set search_path = public, pg_temp
 as $$
   select case
-    when coalesce(w[1], '') = '' then 'Donor ' || left(p_id::text, 8)
-    when cardinality(w) = 1 then left(w[1], 40)
-    else left(w[1], 40) || ' ' || upper(left(w[cardinality(w)], 1)) || '.'
+    when clean = '' then 'Donor ' || left(p_id::text, 8)
+    else btrim(left(clean, 60))
   end
   from (
-    select regexp_split_to_array(
-      btrim(regexp_replace(coalesce(p_full_name, ''),
-        '[\s\u0085\u00a0\u1680\u180e\u2000-\u200d\u2028\u2029\u202f\u205f\u2060\u3000\ufeff]+', ' ', 'g')),
-      ' ') as w
-  ) words;
+    select btrim(regexp_replace(coalesce(p_full_name, ''),
+        '[\s\u0085\u00a0\u1680\u180e\u2000-\u200d\u2028\u2029\u202f\u205f\u2060\u3000\ufeff]+', ' ', 'g')) as clean
+  ) normalised;
 $$;
 
 create or replace function public.sync_donor_directory_from_profile()

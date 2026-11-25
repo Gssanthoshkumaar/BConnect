@@ -104,6 +104,8 @@ if (ALL_IN_ONE) {
   await expectOk('directory names migration is re-runnable', async () => db.exec(await read('supabase/migrations/20261125140000_directory_real_names.sql')))
   await expectOk('directory whitespace migration applies', async () => db.exec(await read('supabase/migrations/20261125160000_directory_name_whitespace.sql')))
   await expectOk('directory whitespace migration is re-runnable', async () => db.exec(await read('supabase/migrations/20261125160000_directory_name_whitespace.sql')))
+  await expectOk('directory full-names migration applies', async () => db.exec(await read('supabase/migrations/20261126100000_directory_full_names.sql')))
+  await expectOk('directory full-names migration is re-runnable', async () => db.exec(await read('supabase/migrations/20261126100000_directory_full_names.sql')))
 }
 const unindexed = await db.query(`select c.conrelid::regclass::text as tbl, a.attname as col from pg_constraint c
   join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
@@ -348,7 +350,7 @@ const send = (from, to, over = {}) => {
 }
 const psent = await expectOk('member sends a request to a listed donor', () => send(P1, P2, { key: 'eeeeeeee-0000-4000-8000-000000000001' }))
 const pdr = psent?.rows?.[0]
-pdr?.status === 'PENDING' && pdr?.requester_name === 'Priya' && pdr?.donor_name === 'Kumar S.' ? ok('request is pending with first name and the donor directory name') : fail('request is pending with first name and the donor directory name', JSON.stringify(pdr))
+pdr?.status === 'PENDING' && pdr?.requester_name === 'Priya' && pdr?.donor_name === 'Kumar Selvam' ? ok('request is pending with first name and the donor directory name') : fail('request is pending with first name and the donor directory name', JSON.stringify(pdr))
 const psameKey = await send(P1, P2, { key: 'eeeeeeee-0000-4000-8000-000000000001' })
 psameKey.rows[0]?.id === pdr?.id ? ok('retry with the same key returns the same request') : fail('retry with the same key returns the same request', JSON.stringify(psameKey.rows[0]))
 const pn2 = await asUser(P2, () => db.query(`select kind, actor_id, donation_request_id from public.notifications where user_id = '${P2}'`))
@@ -428,19 +430,21 @@ await expectError('password-only session of a two-step account cannot send', () 
 const names = await db.query(`select public.directory_display_name('Kumar Selvam', gen_random_uuid()) as two, public.directory_display_name('  Meena ', gen_random_uuid()) as one,
   public.directory_display_name('Priya Devi Raman', gen_random_uuid()) as three, public.directory_display_name(null, '12345678-0000-4000-8000-000000000000') as none`)
 const nm = names.rows[0]
-nm.two === 'Kumar S.' && nm.one === 'Meena' && nm.three === 'Priya R.' && nm.none === 'Donor 12345678' ? ok('directory label is first name and last initial') : fail('directory label is first name and last initial', JSON.stringify(nm))
+nm.two === 'Kumar Selvam' && nm.one === 'Meena' && nm.three === 'Priya Devi Raman' && nm.none === 'Donor 12345678' ? ok('directory label is the full name') : fail('directory label is the full name', JSON.stringify(nm))
 const listed = await asUser(P1, () => db.query(`select display_name from public.donor_directory where user_id = '${P2}'`))
-listed.rows[0]?.display_name === 'Kumar S.' ? ok('members see the donor by name in the directory') : fail('members see the donor by name in the directory', JSON.stringify(listed.rows))
+listed.rows[0]?.display_name === 'Kumar Selvam' ? ok('members see the donor by name in the directory') : fail('members see the donor by name in the directory', JSON.stringify(listed.rows))
 await asUser(P2, () => db.query(`update public.profiles set full_name = 'Kumaran Selvam' where id = '${P2}'`))
 const renamed = await asUser(P1, () => db.query(`select display_name from public.donor_directory where user_id = '${P2}'`))
-renamed.rows[0]?.display_name === 'Kumaran S.' ? ok('editing the name refreshes the directory') : fail('editing the name refreshes the directory', JSON.stringify(renamed.rows))
-// Regression: a tab or Unicode space between names showed the full name
+renamed.rows[0]?.display_name === 'Kumaran Selvam' ? ok('editing the name refreshes the directory') : fail('editing the name refreshes the directory', JSON.stringify(renamed.rows))
+// Odd spacing never breaks the label: tabs and Unicode spaces become one space
 const oddNames = { tab: 'Kumar\tSelvam', nbsp: 'Kumar\u00a0Selvam', wide: 'Kumar\u3000Selvam', trailing: 'Kumar Selvam\t', newline: 'Priya\nDevi Raman', blank: ' \t\u00a0 ' }
-const oddWant = { tab: 'Kumar S.', nbsp: 'Kumar S.', wide: 'Kumar S.', trailing: 'Kumar S.', newline: 'Priya R.', blank: 'Donor 12345678' }
+const oddWant = { tab: 'Kumar Selvam', nbsp: 'Kumar Selvam', wide: 'Kumar Selvam', trailing: 'Kumar Selvam', newline: 'Priya Devi Raman', blank: 'Donor 12345678' }
 for (const [k, v] of Object.entries(oddNames)) {
   const r = await db.query(`select public.directory_display_name($1, '12345678-0000-4000-8000-000000000000') as n`, [v])
-  r.rows[0]?.n === oddWant[k] ? ok(`directory label never shows a full name (${k})`) : fail(`directory label never shows a full name (${k})`, JSON.stringify(r.rows[0]))
+  r.rows[0]?.n === oddWant[k] ? ok(`directory label is clean with odd spacing (${k})`) : fail(`directory label is clean with odd spacing (${k})`, JSON.stringify(r.rows[0]))
 }
+const longName = await db.query(`select public.directory_display_name(repeat('A', 100), gen_random_uuid()) as n`)
+longName.rows[0]?.n?.length === 60 ? ok('a very long name is cut to 60 characters') : fail('a very long name is cut to 60 characters', JSON.stringify(longName.rows))
 await expectError('browsers cannot call the naming helper directly', () => asAnon(() => db.query(`select public.directory_display_name('x y', gen_random_uuid())`)), /permission denied/)
 
 console.log(failures ? `\n${failures} FAILED` : '\nALL DATABASE CHECKS PASSED')

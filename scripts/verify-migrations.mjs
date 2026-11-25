@@ -125,6 +125,18 @@ const migrations = [
     ],
     forbidden: ['phone_number', 'email', 'address_line1', 'date_of_birth', 'drop ', 'grant all', 'using (true)', "position(' ' in"],
   },
+  {
+    file: 'supabase/migrations/20261126100000_directory_full_names.sql',
+    required: [
+      'function public.directory_display_name(',
+      '\\u00a0',
+      '\\u3000',
+      "'donor ' || left(p_id::text, 8)",
+      'set search_path = public, pg_temp',
+      'revoke all on function public.directory_display_name(text, uuid) from public, anon',
+    ],
+    forbidden: ['phone_number', 'email', 'address_line1', 'date_of_birth', 'drop ', 'grant all', 'using (true)'],
+  },
 ]
 
 const files = await readdir('supabase/migrations')
