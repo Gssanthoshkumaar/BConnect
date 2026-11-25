@@ -23,7 +23,7 @@ Objectives:
 2. **Safety** — correct blood-group compatibility; eligibility is checked by
    the blood bank or hospital on the day, never by the app; limits, blocking
    and reporting curb misuse; paying for blood is banned.
-3. **Privacy** — donors opt in, appear under a pseudonym, and keep their
+3. **Privacy** — donors opt in, appear by first name and last initial, and keep their
    contact details hidden until a match is approved; everyone can download or
    erase their own data (DPDP Act 2023).
 4. **Accessibility** — usable by everyone in India: mobile-first, simple
@@ -78,7 +78,7 @@ Browser (React SPA)
 Supabase Postgres
   ├─ 17 tables, RLS on all, column-level grants, 38 policies
   │  (24 access rules + 14 restrictive two-step rules)
-  ├─ 26 functions (11 RPCs, 5 access/notify helpers, 10 trigger/helper functions)
+  ├─ 27 functions (11 RPCs, 5 access/notify helpers, 11 trigger/helper functions)
   └─ 8 triggers (directory sync, email binding, verification reset,
      transition guard, rate limit, timestamps, audit log, application cap)
 Hospital tables from the earlier model (partners, coordinators, eligibility,
@@ -213,7 +213,7 @@ session.
 | `is_active_coordinator(uuid)` | Access helper (legacy) | Active membership **and** a two-step (`aal2`) session |
 | `session_meets_mfa()` | Access helper | False for a password-only session of an account with two-step |
 | `is_valid_blood_group(text)` | Helper | The eight ABO/Rh groups |
-| `sync_donor_directory_from_profile` | Trigger | Keeps the pseudonymous directory in sync |
+| `sync_donor_directory_from_profile` | Trigger | Keeps the directory in sync; label = first name + last initial (`directory_display_name`) |
 | `bind_profile_email_to_identity` | Trigger | Profile email always comes from `auth.users` |
 | `reset_verification_on_identity_change` | Trigger | Self-edited blood group/DOB loses partner verification |
 | `enforce_blood_request_transition` | Trigger | Status workflow; only two-step coordinators; MATCHED needs eligibility + approval |
@@ -228,10 +228,11 @@ with `CANCELLED` possible from any non-final state (legacy `OPEN` → `REVIEWED`
 
 ### Configuration
 
-- Schema source: `supabase/migrations/` (9 files), all applied live and recorded
-  in `supabase_migrations.schema_migrations` (7, 8 and 9 on 25 Nov 2026;
+- Schema source: `supabase/migrations/` (10 files), all applied live and recorded
+  in `supabase_migrations.schema_migrations` (7–10 on 25 Nov 2026;
   9 fixes security-review findings: blocks cannot be detected, reports name
-  only your own requests, contacts and chat close 7 days after the need).
+  only your own requests, contacts and chat close 7 days after the need;
+  10 shows directory names as first name + last initial).
   Single-file equivalent: `supabase/supabase_all_in_one.sql`.
 - Realtime publication `supabase_realtime` includes `public.notifications`.
 - Auth: email/password enabled; TOTP two-step available; Google provider
@@ -283,7 +284,7 @@ the service role (operator tooling, not part of this repository).
   revoke execute from `public`/`anon`; trigger functions are not callable.
 - Abuse controls: request rate limit and duplicate suppression, advisory-lock
   serialisation, partner-application cap, idempotency keys, optional CAPTCHA.
-- Privacy: pseudonymous directory, opt-in by default off, contact releases
+- Privacy: directory shows first name + last initial only, opt-in by default off, contact releases
   expire, identity-bound email, last-donation date never exposed; data export
   and account deletion for everyone.
 - Front end: no `dangerouslySetInnerHTML`, same-origin redirects only, friendly

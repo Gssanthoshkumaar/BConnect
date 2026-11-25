@@ -63,7 +63,7 @@ There is no TypeScript; ESLint is the static check.
     loaded only when chosen), `accountApi.js` (data export, account deletion),
     `mfa.js` (authenticator-app two-step), `captcha.js` (Cloudflare Turnstile).
 - `src/data/` static content (partner hospitals list, Tamil/English quotes).
-- `supabase/migrations/` the only schema source of truth (9 files, all
+- `supabase/migrations/` the only schema source of truth (10 files, all
   applied live). Hospital tables (`blood_requests`, partners, coordinators, …)
   stay in the database, unused by the app.
   `supabase/supabase_all_in_one.sql` is the same final schema in one file.
@@ -89,7 +89,7 @@ Routes: `/`, `/login`, `/register`, `/forgot-password`, `/reset-password`,
 - Every table has RLS. New browser data access needs an explicit policy **and**
   a column-level grant; never `grant all`, never `using (true)`.
 - Never expose phone, email, address, date of birth, donation dates or medical
-  notes in any list, search result or the `donor_directory` projection.
+  notes in any list or `donor_directory` (it shows first name + last initial).
 - Privileged writes (verification, coordinator roles, eligibility, matches,
   notifications, donation history) are server-side only.
 - `SECURITY DEFINER` functions must `set search_path = public, pg_temp`, check

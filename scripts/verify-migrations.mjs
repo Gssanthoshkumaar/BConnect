@@ -102,6 +102,17 @@ const migrations = [
     ],
     forbidden: ['you cannot send a request to this person', 'using (true)', 'grant all', 'drop '],
   },
+  {
+    file: 'supabase/migrations/20261125140000_directory_real_names.sql',
+    required: [
+      'function public.directory_display_name(',
+      'display_name = excluded.display_name',
+      'after insert or update of full_name,',
+      'set search_path = public, pg_temp',
+      'revoke all on function public.directory_display_name(text, uuid) from public, anon',
+    ],
+    forbidden: ['phone_number', 'email', 'address_line1', 'date_of_birth', 'drop ', 'grant all', 'using (true)'],
+  },
 ]
 
 const files = await readdir('supabase/migrations')

@@ -42,15 +42,18 @@ export default function FindBloodPage() {
   const status = dataStatus.donors
   const compatibleGroups = useMemo(() => (patientGroup ? compatibleDonorGroups(patientGroup) : null), [patientGroup])
 
-  // Donors matching the place filters, before any blood-group filter.
+  // Donors matching the place filters, before any blood-group filter. Your
+  // own entry is left out: you cannot ask yourself, and it inflated counts.
+  const myId = user?.id
   const inScope = useMemo(() => {
     const city = cityFilter.trim().toLowerCase()
     return donors.filter((donor) => {
+      if (myId && donor.id === myId) return false
       if (city && !donor.city.toLowerCase().includes(city)) return false
       if (verifiedOnly && !donor.verified) return false
       return true
     })
-  }, [donors, cityFilter, verifiedOnly])
+  }, [donors, cityFilter, verifiedOnly, myId])
 
   // How many listed donors could give to a patient of each blood group.
   const canHelpCount = useMemo(() => Object.fromEntries(BLOOD_GROUPS.map((group) => {
@@ -207,7 +210,7 @@ export default function FindBloodPage() {
                       <Link to={`/donor/${donor.id}`} className="flex min-h-[44px] flex-1 items-center justify-center rounded-lg border border-slate-300 px-3 py-2.5 text-center text-sm font-semibold text-slate-800 transition hover:bg-slate-50">
                         {t('View entry')}
                       </Link>
-                      {donor.id === user?.id ? null : askedDonorIds.has(donor.id) ? (
+                      {askedDonorIds.has(donor.id) ? (
                         // aria-disabled keeps it focusable, so the reason is still announced.
                         <button type="button" aria-disabled="true" aria-describedby={`asked-${donor.id}`} className="min-h-[44px] flex-1 cursor-not-allowed rounded-lg bg-slate-100 px-3 py-2.5 text-sm font-semibold text-slate-600">
                           {t('Requested')}
@@ -218,7 +221,7 @@ export default function FindBloodPage() {
                         </button>
                       )}
                     </div>
-                    {donor.id !== user?.id && askedDonorIds.has(donor.id) ? (
+                    {askedDonorIds.has(donor.id) ? (
                       <p id={`asked-${donor.id}`} className="-mt-1 text-xs text-slate-600">
                         {t('You already have an open request with this donor.')} <Link to={`/messages/${donor.id}`} className="font-semibold text-red-700 underline">{t('Open conversation')}</Link>
                       </p>

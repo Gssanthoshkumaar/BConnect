@@ -100,14 +100,16 @@ describe('Asking a donor directly', () => {
     expect(document.activeElement).toBe(button)
   })
 
-  it('never offers a request on your own entry and explains an open request', () => {
+  it('leaves your own entry out of the list and counts, and explains an open request', () => {
     const requests = [
       { id: 'r1', requester_id: 'user-1', donor_id: 'd1', status: 'ACCEPTED', created_at: '2026-11-24T10:00:00Z' },
       { id: 'r2', requester_id: 'user-1', donor_id: 'd2', status: 'DECLINED', created_at: '2026-11-23T10:00:00Z' },
     ]
     renderWithAuth(<FindBloodPage />, { auth: makeAuth({ donors: directory, requests }), route: '/find-blood' })
-    expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toContain('Asha K')
+    // Regression: the signed-in member saw themself under "All available donors".
+    expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).not.toContain('Asha K')
     expect(screen.queryByRole('button', { name: 'Request Asha K' })).toBeNull()
+    expect(screen.getByRole('heading', { level: 2, name: /All available donors/ }).textContent).toContain(`(${donors.length})`)
     const asked = screen.getByRole('button', { name: 'Requested' })
     expect(asked.getAttribute('aria-disabled')).toBe('true')
     expect(document.getElementById(asked.getAttribute('aria-describedby')).textContent).toMatch(/already have an open request/)

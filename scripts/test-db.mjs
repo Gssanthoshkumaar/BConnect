@@ -100,6 +100,8 @@ if (ALL_IN_ONE) {
   await expectOk('person-to-person migration is re-runnable', async () => db.exec(await read('supabase/migrations/20261125100000_person_to_person_requests.sql')))
   await expectOk('review-fixes migration applies', async () => db.exec(await read('supabase/migrations/20261125120000_p2p_review_fixes.sql')))
   await expectOk('review-fixes migration is re-runnable', async () => db.exec(await read('supabase/migrations/20261125120000_p2p_review_fixes.sql')))
+  await expectOk('directory names migration applies', async () => db.exec(await read('supabase/migrations/20261125140000_directory_real_names.sql')))
+  await expectOk('directory names migration is re-runnable', async () => db.exec(await read('supabase/migrations/20261125140000_directory_real_names.sql')))
 }
 const unindexed = await db.query(`select c.conrelid::regclass::text as tbl, a.attname as col from pg_constraint c
   join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
@@ -344,7 +346,7 @@ const send = (from, to, over = {}) => {
 }
 const psent = await expectOk('member sends a request to a listed donor', () => send(P1, P2, { key: 'eeeeeeee-0000-4000-8000-000000000001' }))
 const pdr = psent?.rows?.[0]
-pdr?.status === 'PENDING' && pdr?.requester_name === 'Priya' && pdr?.donor_name?.startsWith('Donor ') ? ok('request is pending with first name and donor pseudonym') : fail('request is pending with first name and donor pseudonym', JSON.stringify(pdr))
+pdr?.status === 'PENDING' && pdr?.requester_name === 'Priya' && pdr?.donor_name === 'Kumar S.' ? ok('request is pending with first name and the donor directory name') : fail('request is pending with first name and the donor directory name', JSON.stringify(pdr))
 const psameKey = await send(P1, P2, { key: 'eeeeeeee-0000-4000-8000-000000000001' })
 psameKey.rows[0]?.id === pdr?.id ? ok('retry with the same key returns the same request') : fail('retry with the same key returns the same request', JSON.stringify(psameKey.rows[0]))
 const pn2 = await asUser(P2, () => db.query(`select kind, actor_id, donation_request_id from public.notifications where user_id = '${P2}'`))
@@ -419,6 +421,18 @@ await expectError('daily request limit enforced', () => send(P1, DONORS[0]), /To
 await db.exec(`insert into auth.users (id, email) values ('${'a1a1a1a1-0000-4000-8000-000000000009'}', 'nine@p2p.test')`)
 await db.exec(`insert into auth.mfa_factors (user_id, status) values ('${P3}', 'verified')`)
 await expectError('password-only session of a two-step account cannot send', () => send(P3, DONORS[3]), /two-step verification code/)
+
+// The directory shows first name and last-name initial, never contact details
+const names = await db.query(`select public.directory_display_name('Kumar Selvam', gen_random_uuid()) as two, public.directory_display_name('  Meena ', gen_random_uuid()) as one,
+  public.directory_display_name('Priya Devi Raman', gen_random_uuid()) as three, public.directory_display_name(null, '12345678-0000-4000-8000-000000000000') as none`)
+const nm = names.rows[0]
+nm.two === 'Kumar S.' && nm.one === 'Meena' && nm.three === 'Priya R.' && nm.none === 'Donor 12345678' ? ok('directory label is first name and last initial') : fail('directory label is first name and last initial', JSON.stringify(nm))
+const listed = await asUser(P1, () => db.query(`select display_name from public.donor_directory where user_id = '${P2}'`))
+listed.rows[0]?.display_name === 'Kumar S.' ? ok('members see the donor by name in the directory') : fail('members see the donor by name in the directory', JSON.stringify(listed.rows))
+await asUser(P2, () => db.query(`update public.profiles set full_name = 'Kumaran Selvam' where id = '${P2}'`))
+const renamed = await asUser(P1, () => db.query(`select display_name from public.donor_directory where user_id = '${P2}'`))
+renamed.rows[0]?.display_name === 'Kumaran S.' ? ok('editing the name refreshes the directory') : fail('editing the name refreshes the directory', JSON.stringify(renamed.rows))
+await expectError('browsers cannot call the naming helper directly', () => asAnon(() => db.query(`select public.directory_display_name('x y', gen_random_uuid())`)), /permission denied/)
 
 console.log(failures ? `\n${failures} FAILED` : '\nALL DATABASE CHECKS PASSED')
 process.exit(failures ? 1 : 0)

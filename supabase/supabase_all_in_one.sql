@@ -2,12 +2,12 @@
 -- B Connect — complete database schema in one file
 -- =============================================================================
 --
--- The final state of all nine files in supabase/migrations/ (2026-08-14 to
+-- The final state of all ten files in supabase/migrations/ (2026-08-14 to
 -- 2026-11-24), written as one script that can be pasted into the Supabase SQL
 -- Editor and run as a whole.
 --
 -- What it creates
---   17 tables with constraints, foreign keys and indexes; 26 functions;
+--   17 tables with constraints, foreign keys and indexes; 27 functions;
 --   8 triggers; row-level security on every table with 38 policies; column-
 --   level grants for the `authenticated` role (nothing for `anon`); Realtime
 --   for notifications.
@@ -351,6 +351,21 @@ create index if not exists request_consents_requester_idx on public.request_cons
 
 -- Profiles -> pseudonymous directory. A donor without a confirmed blood group
 -- is not discoverable; the full name and donation date are never copied.
+-- Directory label: first name and last-name initial ("Kumar S.").
+create or replace function public.directory_display_name(p_full_name text, p_id uuid)
+returns text
+language sql
+immutable
+set search_path = public, pg_temp
+as $$
+  select case
+    when nullif(btrim(coalesce(p_full_name, '')), '') is null then 'Donor ' || left(p_id::text, 8)
+    when position(' ' in btrim(p_full_name)) = 0 then left(btrim(p_full_name), 40)
+    else left(split_part(btrim(p_full_name), ' ', 1), 40) || ' '
+      || upper(left(regexp_replace(btrim(p_full_name), '^.*\s', ''), 1)) || '.'
+  end;
+$$;
+
 create or replace function public.sync_donor_directory_from_profile()
 returns trigger
 language plpgsql
@@ -370,7 +385,7 @@ begin
   )
   values (
     new.id,
-    'Donor ' || left(new.id::text, 8),
+    public.directory_display_name(new.full_name, new.id),
     new.blood_group,
     nullif(btrim(new.city), ''),
     case when new.availability = 'Available' then 'Available' else 'Unavailable' end,
@@ -380,6 +395,7 @@ begin
     now()
   )
   on conflict (user_id) do update set
+    display_name = excluded.display_name,
     blood_group = excluded.blood_group,
     city = excluded.city,
     availability = excluded.availability,
@@ -879,6 +895,7 @@ $$;
 -- Function privileges: trigger functions are never callable directly; the
 -- RPCs are callable by signed-in users only.
 revoke all on function public.sync_donor_directory_from_profile() from public, anon, authenticated;
+revoke all on function public.directory_display_name(text, uuid) from public, anon;
 revoke all on function public.bind_profile_email_to_identity() from public, anon, authenticated;
 revoke all on function public.reset_verification_on_identity_change() from public, anon, authenticated;
 revoke all on function public.handle_new_user() from public, anon, authenticated;
@@ -913,7 +930,7 @@ before update of blood_group, date_of_birth on public.profiles
 for each row execute function public.reset_verification_on_identity_change();
 
 create or replace trigger profiles_sync_donor_directory
-after insert or update of blood_group, city, availability, verified, donation_count
+after insert or update of full_name, blood_group, city, availability, verified, donation_count
 on public.profiles
 for each row execute function public.sync_donor_directory_from_profile();
 
@@ -942,7 +959,7 @@ for each row execute function public.limit_pending_organization_applications();
 insert into public.donor_directory (user_id, display_name, blood_group, city, availability, verified, donation_count, updated_at)
 select
   id,
-  'Donor ' || left(id::text, 8),
+  public.directory_display_name(full_name, id),
   blood_group,
   nullif(btrim(city), ''),
   case when availability = 'Available' then 'Available' else 'Unavailable' end,
@@ -1676,7 +1693,7 @@ commit;
 
 -- -----------------------------------------------------------------------------
 -- Summary (read-only). Expected on a correct install:
---   tables 17, rls_enabled 17, policies 38, functions 26, triggers 8,
+--   tables 17, rls_enabled 17, policies 38, functions 27, triggers 8,
 --   realtime_notifications true, anon_table_grants 0, unexpected_policies none
 -- -----------------------------------------------------------------------------
 
@@ -1720,7 +1737,7 @@ select
      'reset_verification_on_identity_change', 'handle_new_user', 'create_pilot_request',
      'enforce_blood_request_transition', 'audit_blood_request_change', 'enforce_request_rate_limit',
      'stamp_blood_request_times', 'coordinator_match_ready', 'limit_pending_organization_applications',
-     'is_active_coordinator', 'export_my_data', 'delete_my_account', 'session_meets_mfa',
+     'is_active_coordinator', 'export_my_data', 'delete_my_account', 'session_meets_mfa', 'directory_display_name',
      'p2p_is_blocked', 'p2p_notify', 'p2p_caller', 'send_donation_request', 'respond_to_donation_request',
      'cancel_donation_request', 'get_donation_contacts', 'send_donation_message', 'set_user_block', 'report_user')) as functions,
   (select count(*) from pg_trigger where not tgisinternal and tgname in (
