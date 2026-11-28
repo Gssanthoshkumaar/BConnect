@@ -15,6 +15,7 @@ import SplashScreen from './components/SplashScreen';
 import ErrorBoundary from './components/ErrorBoundary';
 import AppRoutes from './components/AppRoutes';
 import LanguageProvider, { EnglishOnly } from './components/LanguageProvider';
+import ChatBot from './components/ChatBot';
 
 const TwoStepPrompt = lazy(() => import('./components/TwoStepPrompt'));
 
@@ -69,6 +70,7 @@ function App() {
         ) : (
           <GuardedRoutes />
         )}
+        <ChatBot />
       </BrowserRouter>
     </AuthContext.Provider>
     </LanguageProvider>
