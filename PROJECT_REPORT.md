@@ -91,10 +91,13 @@ Browser (React SPA)
 Supabase Postgres
   ├─ 18 tables, RLS on all, column-level grants, 40 policies
   │  (24 access rules + 15 restrictive two-step rules + 1 complete-profile rule)
-  ├─ 31 functions (13 RPCs, 6 access/notify helpers, 12 trigger/helper functions)
-  └─ 9 triggers (directory sync, email binding, verification reset, adult
-     date of birth, transition guard, rate limit, timestamps, audit log,
-     application cap)
+  ├─ 36 functions (14 RPCs, 6 access/notify helpers, 3 encryption helpers,
+  │  13 trigger/helper functions)
+  ├─ 11 triggers (directory sync, email binding, verification reset, adult
+  │  date of birth, phone and address encryption, transition guard, rate
+  │  limit, timestamps, audit log, application cap)
+  └─ phone and address stored encrypted (pgcrypto AES-256, key in Supabase
+     Vault; migration 15, awaiting approval)
 Hospital tables from the earlier model (partners, coordinators, eligibility,
 matches, blood_requests) remain in the database, unused by the app.
 ```
@@ -234,7 +237,7 @@ dictionary.
 
 | Table | Purpose | Browser access |
 | --- | --- | --- |
-| `profiles` | Each user's private profile (name, phone, blood group, DOB, city, availability) | Own row only; insert/update of safe columns |
+| `profiles` | Each user's private profile (name, phone, blood group, DOB, city, availability); phone and address stored encrypted | Own row only; insert/update of safe columns; phone and address write-only |
 | `donor_directory` | Projection of opted-in donors: name, blood group, city (no contact data) | Available donors + own entry, complete profiles only; 8 safe columns |
 | `blood_requests` *(legacy, unused)* | Emergency requests with status workflow | Requester + two-step-verified partner coordinators read; coordinators update workflow columns |
 | `notifications` | In-app alerts | Own alerts; may mark read |
@@ -269,7 +272,8 @@ session. `donor_directory` has one more restrictive policy,
 | `send_donation_request(...)` | RPC (authenticated) | Listed donor only, no self, no duplicate open request, ≤3 waiting and ≤5 per 24 h (advisory lock), idempotency key; alerts the donor |
 | `respond_to_donation_request(uuid, bool)` | RPC (authenticated) | Donor only, once; alerts the requester |
 | `cancel_donation_request(uuid)` | RPC (authenticated) | Either person closes an open request |
-| `get_donation_contacts(uuid)` | RPC (authenticated) | The other person's name, phone, email, city, address (if shared) — accepted requests only |
+| `get_donation_contacts(uuid)` | RPC (authenticated) | The other person's name, phone, email, city, address (if shared) — accepted requests only; phone and address decrypted here |
+| `get_my_contact_details()` | RPC (authenticated) | The caller's own phone and address, decrypted (two-step checked); the browser cannot read those columns |
 | `send_donation_message(uuid, text)` | RPC (authenticated) | Accepted requests only, ≤1000 characters, ≤20 per minute; alerts the other person |
 | `set_user_block(uuid, bool)` / `report_user(uuid, uuid, text)` | RPC (authenticated) | Block (closes open requests) / report misuse |
 | `consume_ai_quota(int)` | RPC (authenticated, called by `/api/chatbot`) | Sign-in + two-step check; adds one to today's count (India date) and returns false once the daily limit is reached |
@@ -280,6 +284,8 @@ session. `donor_directory` has one more restrictive policy,
 | `is_active_coordinator(uuid)` | Access helper (legacy) | Active membership **and** a two-step (`aal2`) session |
 | `session_meets_mfa()` | Access helper | False for a password-only session of an account with two-step |
 | `is_valid_blood_group(text)` | Helper | The eight ABO/Rh groups |
+| `contact_key()`, `contact_encrypt(text)`, `contact_decrypt(bytea)` | Helpers (not callable) | Read the Vault key; AES-256 encrypt / decrypt a phone or address |
+| `encrypt_profile_contact` | Trigger (×2) | Encrypts `phone_number` / `address_line1` into `phone_enc` / `address_enc`, empties the plain columns, removes the phone from sign-up metadata |
 | `sync_donor_directory_from_profile` | Trigger | Keeps the directory in sync; label = the person's name, whitespace normalised (`directory_display_name`) |
 | `bind_profile_email_to_identity` | Trigger | Profile email always comes from `auth.users` |
 | `reset_verification_on_identity_change` | Trigger | Self-edited blood group/DOB loses partner verification |
@@ -296,7 +302,7 @@ with `CANCELLED` possible from any non-final state (legacy `OPEN` → `REVIEWED`
 
 ### Configuration
 
-- Schema source: `supabase/migrations/` (14 files), all applied live and recorded
+- Schema source: `supabase/migrations/` (15 files; 1–14 applied live, 15 awaiting the owner's approval), recorded
   in `supabase_migrations.schema_migrations` (14 on 6 Dec 2026: AI quota, SMS
   claim, adults only; 7–13 on 25–26 Nov 2026;
   9 fixes security-review findings: blocks cannot be detected, reports name
@@ -366,6 +372,10 @@ used anywhere in this repository.
 - Complete profile enforced in the database: `profile_is_complete()` closes
   the directory (restrictive policy) and every person-to-person RPC (through
   `p2p_caller()`), so skipping the form in the browser gains nothing.
+- Encryption: TLS for all traffic (HSTS); Supabase encrypts disks; phone
+  numbers and addresses are also encrypted per field (pgcrypto AES-256, key in
+  Supabase Vault, migration 15) so dumps, backups, logs and wrong grants show
+  only ciphertext. Passwords are bcrypt hashes kept by Supabase Auth.
 - Column-level grants: browsers can never set `verified`, `is_admin`, points,
   badges, donation counts, review fields, or stage timestamps.
 - `SECURITY DEFINER` functions pin `search_path`, check `auth.uid()` and
@@ -445,10 +455,10 @@ Cloud "Web application" client whose redirect URI is
 | --- | --- | --- |
 | Lint | `npm run lint` | Clean |
 | Translations | `npm run check:i18n` | 543 translated strings, 803 Tamil entries, none missing or unused |
-| Unit, component, server, accessibility | `npm run test:run` | 249 / 249 passing (34 files) |
+| Unit, component, server, accessibility | `npm run test:run` | 254 / 254 passing (35 files) |
 | Migration structure | `npm run verify:migrations` | 14 / 14 verified |
 | Vercel configuration | `npm run verify:vercel` | 28 / 28 checks |
-| Database behaviour (migrations) | `npm run test:db` | 219 / 219 checks passing, allowed and denied cases as real users |
+| Database behaviour (migrations) | `npm run test:db` | 241 / 241 checks passing, allowed and denied cases as real users |
 | Single-file schema parity | `npm run test:all-in-one` | Identical in 10 catalog areas; re-runnable; 193 / 193 DB checks on it |
 | Build | `npm run build` | Passing |
 | Browser (end to end) | `npm run test:e2e` | 28 / 28 passing (14 flows × laptop 1280×610 and phone 375×667), fake Supabase. The "donor accepts" flow sometimes fails on a heavily loaded machine (timing); it passes on a normal run |
@@ -551,3 +561,9 @@ claim and an 18+ date-of-birth rule (migration 14, applied live, smoke test
 request; a floating start-up loader capped at 3 seconds; the new "BC" logo
 everywhere; the "Reviewed" filter and badges removed; tagline "Blood
 donation, connected"; `npm audit` at 0.
+
+Done on 7 Dec 2026: phone numbers and addresses encrypted in the database
+(migration 15: AES-256 with a key made inside Supabase Vault, encrypting
+triggers, write-only columns, `get_my_contact_details()`, the plain phone
+removed from sign-up metadata). Tested in PGlite with real pgcrypto (241
+database checks) and the browser suite; not yet applied to the live project.

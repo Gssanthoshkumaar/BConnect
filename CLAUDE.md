@@ -52,8 +52,8 @@ There is no TypeScript; ESLint is the static check.
   - `p2pApi.js` (person-to-person requests, contacts, chat, blocks, reports,
     `groupByPerson` for the chat-style notifications), `pilotApi.js`
     (`newIdempotencyKey`, `markNotificationsRead`),
-  - `utils.js` (blood compatibility, IST formatting, `locateCity`, `friendlyError`,
-    `safeStorage`, `PROFILE_COLUMNS`), `validation.js`, `locationData.js`,
+  - `utils.js` (blood compatibility, IST, `locateCity`, `friendlyError`, `safeStorage`,
+    `PROFILE_COLUMNS`), `profileApi.js`, `validation.js`, `locationData.js`,
   - `authProviders.js` (asks Supabase if Google sign-in is on), `routeTitles.js`,
     `staleBuild.js` (reload once onto a new deployment if a page chunk is gone),
   - `i18n.js` (`useT()`; English text is the key, Tamil in `src/data/i18n/ta/`,
@@ -67,12 +67,11 @@ There is no TypeScript; ESLint is the static check.
   `GEMINI_MODEL`; server-only names, never `VITE_`). Daily limit in the DB
   (`consume_ai_quota`); SMS via `api/emergency-notify.js` + `claim_emergency_alert`.
   Never send phone/contact details in a request message or to the model.
-- `supabase/migrations/` the only schema source of truth (14 files;
-  all applied live). Hospital tables stay in the DB, unused.
-  `supabase/supabase_all_in_one.sql` is the same final schema in one file.
-  `supabase/legacy-sql/` is superseded — never run or extend it.
+- `supabase/migrations/` the only schema source of truth (15 files; 1–14 live).
+  Hospital tables unused. `supabase_all_in_one.sql` = same final schema in one
+  file. `supabase/legacy-sql/` is superseded — never run or extend it.
 - `scripts/` DB test harness, migration verifier, all-in-one equivalence test,
-  translation checker, live smoke test (36 checks, rolled back).
+  translation checker, live smoke test (37 checks, rolled back).
 - `e2e/` Playwright + `fakeSupabase.js`; `config/deployCheck.mjs` deploy checks.
 - `brand/` original art (not shipped); `public/` only logos, favicon, robots.txt.
 
@@ -90,6 +89,9 @@ redirect. Signed-in-only routes use `ProtectedRoute` (needs a real session).
   a column-level grant; never `grant all`, never `using (true)`.
 - Never expose phone, email, address, date of birth, donation dates or medical
   notes in any list or `donor_directory` (name, blood group, city only).
+- Phone and address are stored encrypted (`phone_enc`/`address_enc`, pgcrypto AES-256,
+  key `bconnect_contact_key` in Supabase Vault, never in the repo). The browser reads its
+  own via `get_my_contact_details()` (`withContactDetails`); never select the plain columns.
 - Privileged writes (verification, coordinator roles, eligibility, matches,
   notifications, donation history) are server-side only.
 - `SECURITY DEFINER` functions must `set search_path = public, pg_temp`, check
@@ -119,8 +121,7 @@ redirect. Signed-in-only routes use `ProtectedRoute` (needs a real session).
 - CAPTCHA (Turnstile) is on only when `VITE_TURNSTILE_SITE_KEY` is set; set it
   in Vercel before enabling CAPTCHA in Supabase Auth, or every sign-in fails.
   The CSP allows `challenges.cloudflare.com` for scripts and frames only.
-- Workflow timestamps come from the database clock (`blood_requests_stamp_times`).
-- Redirects after login must stay same-origin (`safeRedirect`).
+- DB clock for workflow timestamps; same-origin redirects after login (`safeRedirect`).
 - `vercel.json` CSP pins `connect-src` to the project's Supabase host; the
   Vercel build (`config/deployCheck.mjs`) fails if env vars are missing or differ.
   Deployment guide: `docs/DEPLOY-VERCEL.md`.
@@ -189,9 +190,8 @@ redirect. Signed-in-only routes use `ProtectedRoute` (needs a real session).
 - Do not run `supabase/legacy-sql/*`, edit applied migrations, or apply SQL to
   the live project without explicit approval.
 - Do not create real accounts or requests on the live project while testing.
-- Do not commit `dist/`, `node_modules/`, `.env*` (except `.env.example`),
+- Do not force-push or rewrite history on `main`. Do not commit `dist/`, `node_modules/`, `.env*` (except `.env.example`),
   `.claude/settings.local.json` or files under `brand/` that are not originals.
-- Do not force-push or rewrite history on `main`.
 
 ## Useful context
 

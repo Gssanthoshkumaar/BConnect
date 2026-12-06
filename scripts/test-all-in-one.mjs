@@ -11,14 +11,13 @@
 // nothing; and the file's own summary query reports the expected counts.
 // Run with `npm run test:all-in-one`.
 import { PGlite } from '@electric-sql/pglite'
+import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto'
 import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const read = (p) => readFile(path.join(root, p), 'utf8')
-// PGlite has gen_random_uuid() built in but cannot load pgcrypto.
-const strip = (sql) => sql.replace(/create extension if not exists pgcrypto;/gi, '')
 
 let failures = 0
 const ok = (name) => console.log(`PASS ${name}`)
@@ -26,7 +25,7 @@ const fail = (name, detail) => { failures++; console.log(`FAIL ${name}\n${detail
 
 // Minimal Supabase environment: roles, auth schema and the Realtime publication.
 async function freshDatabase() {
-  const db = new PGlite()
+  const db = new PGlite({ extensions: { pgcrypto } })
   await db.exec(`
     create role anon nologin; create role authenticated nologin; create role service_role nologin;
     grant usage on schema public to anon, authenticated, service_role;
@@ -38,6 +37,13 @@ async function freshDatabase() {
     create function auth.jwt() returns jsonb language sql stable as $$ select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $$;
     grant execute on function auth.uid(), auth.role(), auth.jwt() to anon, authenticated;
     create publication supabase_realtime;
+    create schema extensions; create extension pgcrypto with schema extensions;
+    -- Supabase Vault stand-in: same names, no key encryption (tests only).
+    create schema vault;
+    create table vault.secrets (id uuid primary key default gen_random_uuid(), name text unique, secret text, description text);
+    create view vault.decrypted_secrets as select id, name, secret as decrypted_secret, description from vault.secrets;
+    create function vault.create_secret(new_secret text, new_name text default null, new_description text default '') returns uuid
+      language sql as $$ insert into vault.secrets (name, secret, description) values (new_name, new_secret, new_description) returning id $$;
   `)
   return db
 }
@@ -89,12 +95,12 @@ function compare(label, a, b) {
   return same
 }
 
-const allInOne = strip(await read(process.env.ALL_IN_ONE_FILE || 'supabase/supabase_all_in_one.sql'))
+const allInOne = await read(process.env.ALL_IN_ONE_FILE || 'supabase/supabase_all_in_one.sql')
 
 // A: the migration history
 const migrationFiles = (await readdir(path.join(root, 'supabase/migrations'))).filter((f) => f.endsWith('.sql')).sort()
 const a = await freshDatabase()
-for (const file of migrationFiles) await a.exec(strip(await read(`supabase/migrations/${file}`)))
+for (const file of migrationFiles) await a.exec(await read(`supabase/migrations/${file}`))
 ok(`applied ${migrationFiles.length} migrations to database A`)
 const snapA = await snapshot(a)
 
@@ -113,7 +119,7 @@ const snapB = await snapshot(b)
 compare('single file builds the same database as the migrations', snapA, snapB)
 
 // The file's own summary
-const expected = { tables: 18, rls_enabled: 18, policies: 40, functions: 31, triggers: 9, realtime_notifications: true, anon_table_grants: 0, unexpected_policies: 'none' }
+const expected = { tables: 18, rls_enabled: 18, policies: 40, functions: 36, triggers: 11, realtime_notifications: true, anon_table_grants: 0, unexpected_policies: 'none' }
 const got = Object.fromEntries(Object.entries(summary || {}).map(([k, v]) => [k, typeof v === 'bigint' ? Number(v) : v]))
 const mismatched = Object.entries(expected).filter(([k, v]) => got[k] !== v)
 mismatched.length ? fail('summary query reports the expected counts', JSON.stringify(got)) : ok(`summary query: ${JSON.stringify(got)}`)

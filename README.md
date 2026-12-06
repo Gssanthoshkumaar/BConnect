@@ -75,10 +75,10 @@ Never put a **service-role** key in the front end or in any `.env` file. `.env` 
 | `npm run build` / `npm run preview` | Production build to `dist/` / serve it on port 4173 |
 | `npm run lint` | ESLint (React hooks and refresh rules) |
 | `npm run check:i18n` | Every translated string has Tamil, and no Tamil entry is unused |
-| `npm run test:run` | Vitest unit, component, server-function and axe accessibility tests (249 in 34 files) |
+| `npm run test:run` | Vitest unit, component, server-function and axe accessibility tests (254 in 35 files) |
 | `npm run verify:migrations` | Structural safety checks on every migration |
 | `npm run verify:vercel` | Checks `vercel.json` (build, routing, functions, caching, security headers, CSP ↔ Supabase URL, no secret in a `VITE_` name) |
-| `npm run test:db` | Applies all migrations to an in-memory Postgres and tests RLS, grants, triggers and RPCs as real users (219 checks) |
+| `npm run test:db` | Applies all migrations to an in-memory Postgres and tests RLS, grants, triggers and RPCs as real users (241 checks) |
 | `npm run test:all-in-one` | Proves `supabase/supabase_all_in_one.sql` builds the same database, then runs the DB tests against it |
 | `npm run check` | All of the above plus the build — the pre-merge quality gate (also run by CI) |
 | `npm run test:e2e` | Playwright browser tests on the production build at 1280×610 and 375×667, against a fake Supabase (28) |
@@ -102,7 +102,7 @@ The schema is versioned in `supabase/migrations/` and applied in order with `sup
 13. `20261126120000_require_complete_profile.sql` — `profile_is_complete()`: the donor list and every request/chat function stay closed until a profile has blood group, phone, date of birth and city.
 14. `20261206100000_ai_quota_alerts_adult_check.sql` — `ai_usage` + `consume_ai_quota()` (the assistant's daily limit, shared by every server instance), `claim_emergency_alert()` (one SMS per member per hour, for a waiting request under 15 minutes old) and a trigger that refuses a date of birth under 18 or over 100.
 
-All fourteen migrations are applied to the live project (14 on 6 Dec 2026; the live smoke test passes 36 / 36). The old hospital tables stay in the database, unused by the app. **One-file alternative:** [`supabase/supabase_all_in_one.sql`](supabase/supabase_all_in_one.sql) contains the whole final schema (18 tables, 31 functions, 9 triggers, 40 RLS policies, grants, Realtime). It is re-runnable, drops nothing and runs in one transaction. `scripts/live-smoke-test.sql` checks the signed-in journeys on a live project (36 checks) and rolls everything back.
+Migrations 1–14 are applied to the live project (14 on 6 Dec 2026; the live smoke test passed 36 / 36). Migration 15 (phone numbers and addresses encrypted) is written and tested and waits for the owner's approval; see [docs/OPERATIONS.md](docs/OPERATIONS.md) for the key backup that must follow it. The old hospital tables stay in the database, unused by the app. **One-file alternative:** [`supabase/supabase_all_in_one.sql`](supabase/supabase_all_in_one.sql) contains the whole final schema (18 tables, 36 functions, 11 triggers, 40 RLS policies, grants, Realtime). It is re-runnable, drops nothing and runs in one transaction. `scripts/live-smoke-test.sql` checks the signed-in journeys on a live project (37 checks) and rolls everything back.
 
 Do not run the old helpers in `supabase/legacy-sql/`.
 
@@ -157,6 +157,7 @@ Older plans and designs in `docs/` (August 2026 and the 24 Nov plan) are kept fo
 - No public donor phone numbers, emails, addresses, dates of birth, donation dates or medical notes.
 - Donors opt in to the directory (name, blood group and city only) and can hide themselves at any time.
 - Contact details are shared only between the two people of an accepted request; the address only if its owner allows it.
+- Phone numbers and addresses are stored encrypted (AES-256, key kept in Supabase Vault); only database functions decrypt them, for the owner or an accepted request's partner (migration 15).
 - Requests, answers and messages go through database functions with limits; people can block and report.
 - No browser-controlled admin, verification, reward or history permissions.
 - People can download or erase their data themselves; erasure waits only while live patient care depends on it.

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase, isSupabaseConfigured } from './supabaseClient'
 import { PROFILE_COLUMNS, isValidBloodGroup } from './utils'
+import { withContactDetails } from './profileApi'
 import { markNotificationsRead } from './pilotApi'
 
 const DIRECTORY_COLUMNS = 'user_id, display_name, blood_group, city, availability, donation_count, verified'
@@ -181,8 +182,10 @@ export function useAppData() {
       if (!isCurrentUser(user.id)) return null
       if (error) throw error
       if (data) {
-        setProfile(data)
-        return data
+        const full = await withContactDetails(data, fallbackProfile)
+        if (!isCurrentUser(user.id)) return null
+        setProfile(full)
+        return full
       }
 
       // First sign-in after email confirmation: provision the profile from the
@@ -202,8 +205,8 @@ export function useAppData() {
       }).select(PROFILE_COLUMNS).maybeSingle()
 
       if (insertError && insertError.code !== '23505') throw insertError
+      const next = created ? await withContactDetails(created, fallbackProfile) : fallbackProfile
       if (!isCurrentUser(user.id)) return null
-      const next = created || fallbackProfile
       setProfile(next)
       return next
     } catch (error) {

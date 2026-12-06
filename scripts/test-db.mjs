@@ -6,13 +6,14 @@
 // Supabase auth stub, then exercises RLS policies, grants, triggers and RPCs
 // as real `authenticated` users. Run with `npm run test:db`.
 import { PGlite } from '@electric-sql/pglite'
+import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const read = (p) => readFile(path.join(root, p), 'utf8')
-const db = new PGlite()
+const db = new PGlite({ extensions: { pgcrypto } })
 let failures = 0
 const ok = (name) => console.log(`PASS ${name}`)
 const fail = (name, detail) => { failures++; console.log(`FAIL ${name}: ${detail}`) }
@@ -54,19 +55,25 @@ await db.exec(`
   create function auth.jwt() returns jsonb language sql stable as $$ select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $$;
   grant execute on function auth.uid(), auth.role(), auth.jwt() to anon, authenticated;
   create publication supabase_realtime;
+  create schema extensions; create extension pgcrypto with schema extensions;
+  -- Supabase Vault stand-in: same names, no key encryption (tests only).
+  create schema vault;
+  create table vault.secrets (id uuid primary key default gen_random_uuid(), name text unique, secret text, description text);
+  create view vault.decrypted_secrets as select id, name, secret as decrypted_secret, description from vault.secrets;
+  create function vault.create_secret(new_secret text, new_name text default null, new_description text default '') returns uuid
+    language sql as $$ insert into vault.secrets (name, secret, description) values (new_name, new_secret, new_description) returning id $$;
   insert into auth.users (id, email) values
     ('${U1}', 'one@example.test'), ('${U2}', 'two@example.test'),
     ('${U3}', 'three@example.test'), ('${U4}', 'four@example.test'), ('${COORD}', 'coord@example.test');
 `)
 
-const strip = (sql) => sql.replace(/create extension if not exists pgcrypto;/i, '')
 // `--all-in-one` builds the schema from supabase/supabase_all_in_one.sql instead
 // of the migration history, then runs every behaviour check below against it.
 const ALL_IN_ONE = process.argv.includes('--all-in-one')
 
 if (ALL_IN_ONE) {
-  await expectOk('supabase_all_in_one.sql applies', async () => db.exec(strip(await read('supabase/supabase_all_in_one.sql'))))
-  await expectOk('supabase_all_in_one.sql is re-runnable', async () => db.exec(strip(await read('supabase/supabase_all_in_one.sql'))))
+  await expectOk('supabase_all_in_one.sql applies', async () => db.exec(await read('supabase/supabase_all_in_one.sql')))
+  await expectOk('supabase_all_in_one.sql is re-runnable', async () => db.exec(await read('supabase/supabase_all_in_one.sql')))
   // The same people the migration run starts with, already in their repaired state.
   await db.exec(`
     insert into public.profiles (id, email, full_name, blood_group, city, availability, phone_number, date_of_birth) values
@@ -76,7 +83,7 @@ if (ALL_IN_ONE) {
     insert into public.notifications (user_id, title, body) values ('${U1}', 'Hello', 'First'), ('${U2}', 'Other', 'Second');
   `)
 } else {
-  await expectOk('baseline migration applies', async () => db.exec(strip(await read('supabase/migrations/20260814163946_bconnect_security_baseline.sql'))))
+  await expectOk('baseline migration applies', async () => db.exec(await read('supabase/migrations/20260814163946_bconnect_security_baseline.sql')))
 
   // Legacy state that may exist on an older deployment.
   await db.exec(`
@@ -110,6 +117,8 @@ if (ALL_IN_ONE) {
   await expectOk('complete-profile migration is re-runnable', async () => db.exec(await read('supabase/migrations/20261126120000_require_complete_profile.sql')))
   await expectOk('AI quota, alert and adult-check migration applies', async () => db.exec(await read('supabase/migrations/20261206100000_ai_quota_alerts_adult_check.sql')))
   await expectOk('AI quota, alert and adult-check migration is re-runnable', async () => db.exec(await read('supabase/migrations/20261206100000_ai_quota_alerts_adult_check.sql')))
+  await expectOk('contact encryption migration applies', async () => db.exec(await read('supabase/migrations/20261207100000_encrypt_contact_details.sql')))
+  await expectOk('contact encryption migration is re-runnable', async () => db.exec(await read('supabase/migrations/20261207100000_encrypt_contact_details.sql')))
 }
 const unindexed = await db.query(`select c.conrelid::regclass::text as tbl, a.attname as col from pg_constraint c
   join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
@@ -543,6 +552,52 @@ await expectError('a minor cannot create a profile', () => asUser(M1, () => db.q
 await db.exec(`set session_replication_role = replica; update public.profiles set date_of_birth = '05/05/1990' where id = '${R2}'; set session_replication_role = origin;`)
 await expectOk('saving an unchanged older date of birth is allowed', () => asUser(R2, () => db.query(`update public.profiles set date_of_birth = '05/05/1990', city = 'Erode' where id = '${R2}'`)))
 await expectError('changing it still needs a valid date', () => setDob(R2, `'06/05/1990'`), /valid date of birth/)
+
+// Phone numbers and addresses are stored encrypted (migration 15)
+const P2_PHONE = `+9198765${P2.slice(-5)}`
+const raw = await db.query(`select phone_number, address_line1, phone_enc, address_enc,
+  position(convert_to('${P2_PHONE}', 'UTF8') in phone_enc) as phone_at, position(convert_to('Temple', 'UTF8') in address_enc) as address_at
+  from public.profiles where id = '${P2}'`)
+const r0 = raw.rows[0] || {}
+r0.phone_number === null && r0.address_line1 === null ? ok('plain phone and address columns stay empty') : fail('plain phone and address columns stay empty', JSON.stringify({ p: r0.phone_number, a: r0.address_line1 }))
+r0.phone_enc && r0.address_enc && r0.phone_at === 0 && r0.address_at === 0 ? ok('stored values are ciphertext, not the plain text') : fail('stored values are ciphertext, not the plain text', JSON.stringify({ p: r0.phone_at, a: r0.address_at }))
+await expectError('the browser cannot read the phone column', () => asUser(P2, () => db.query(`select phone_number from public.profiles where id = '${P2}'`)), /permission denied/)
+await expectError('the browser cannot read the ciphertext', () => asUser(P2, () => db.query(`select phone_enc from public.profiles where id = '${P2}'`)), /permission denied/)
+// Copying someone else's ciphertext into your own row would make get_my_contact_details() decrypt it.
+await expectError('the browser cannot write the ciphertext', () => asUser(P1, () => db.query(`update public.profiles set phone_enc = decode('00', 'hex') where id = '${P1}'`)), /permission denied/)
+await expectError('the browser cannot insert ciphertext', () => asUser(P3, () => db.query(`insert into public.profiles (id, email, address_enc) values ('${P3}', 'x@example.test', decode('00', 'hex'))`)), /permission denied/)
+const encGrants = await db.query(`select count(*)::int as n from information_schema.column_privileges where table_schema = 'public' and table_name = 'profiles' and column_name in ('phone_enc', 'address_enc') and grantee in ('anon', 'authenticated', 'PUBLIC')`)
+encGrants.rows[0]?.n === 0 ? ok('no browser role holds any privilege on the ciphertext') : fail('no browser role holds any privilege on the ciphertext', JSON.stringify(encGrants.rows))
+const mine = await asUser(P2, () => db.query(`select * from public.get_my_contact_details()`))
+mine.rows[0]?.phone_number === P2_PHONE && mine.rows[0]?.address_line1 === '12 Temple Street' ? ok('owner reads their own phone and address') : fail('owner reads their own phone and address', JSON.stringify(mine.rows))
+await asUser(P2, () => db.query(`update public.profiles set city = 'Erode', address_line1 = null where id = '${P2}'`))
+const mine2 = await asUser(P2, () => db.query(`select * from public.get_my_contact_details()`))
+mine2.rows[0]?.phone_number === P2_PHONE && mine2.rows[0]?.address_line1 === null ? ok('clearing the address keeps the phone') : fail('clearing the address keeps the phone', JSON.stringify(mine2.rows))
+await asUser(P2, () => db.query(`update public.profiles set address_line1 = '  9 Lake Road ' where id = '${P2}'`))
+const mine3 = await asUser(P2, () => db.query(`select * from public.get_my_contact_details()`))
+mine3.rows[0]?.address_line1 === '9 Lake Road' && mine3.rows[0]?.phone_number === P2_PHONE ? ok('a new address is encrypted and trimmed') : fail('a new address is encrypted and trimmed', JSON.stringify(mine3.rows))
+await expectError('an over-long phone is refused', () => asUser(P2, () => db.query(`update public.profiles set phone_number = '+91980000000000000000123' where id = '${P2}'`)), /valid phone number/)
+await expectError('anonymous cannot read contact details', () => asAnon(() => db.query(`select * from public.get_my_contact_details()`)), /permission denied/)
+await expectError('members cannot decrypt directly', () => asUser(P2, () => db.query(`select public.contact_decrypt(null)`)), /permission denied/)
+await expectError('members cannot read the key', () => asUser(P2, () => db.query(`select public.contact_key()`)), /permission denied/)
+const pexp2 = await asUser(P2, () => db.query(`select public.export_my_data() as d`))
+const pprof = pexp2.rows[0]?.d?.profile || {}
+pprof.phone_number === P2_PHONE && pprof.address_line1 === '9 Lake Road' && !('phone_enc' in pprof) && !('address_enc' in pprof)
+  ? ok('export decrypts the owner\'s phone and address, without ciphertext') : fail('export decrypts the owner\'s phone and address, without ciphertext', JSON.stringify(pprof))
+const ENC1 = 'b1b1b1b1-0000-4000-8000-0000000000f3'
+await db.exec(`insert into auth.users (id, email, raw_user_meta_data) values ('${ENC1}', 'meta@example.test', '{"full_name":"Meta","phone_number":"+919811111111"}')`)
+await asUser(ENC1, () => db.query(`insert into public.profiles (id, email, full_name, phone_number) values ('${ENC1}', 'meta@example.test', 'Meta', '+919811111111')`))
+const meta = await db.query(`select raw_user_meta_data as m from auth.users where id = '${ENC1}'`)
+!('phone_number' in (meta.rows[0]?.m || {})) && meta.rows[0]?.m?.full_name === 'Meta' ? ok('sign-up metadata loses its plain phone copy') : fail('sign-up metadata loses its plain phone copy', JSON.stringify(meta.rows))
+const e1done = await asUser(ENC1, () => db.query(`select * from public.get_my_contact_details()`))
+e1done.rows[0]?.phone_number === '+919811111111' ? ok('a new profile\'s phone is encrypted on insert') : fail('a new profile\'s phone is encrypted on insert', JSON.stringify(e1done.rows))
+await db.exec(`insert into auth.mfa_factors (user_id, status) values ('${ENC1}', 'verified')`)
+await expectError('password-only session cannot read own contact details', () => asUser(ENC1, () => db.query(`select * from public.get_my_contact_details()`)), /two-step verification code/)
+await expectOk('the same account reads them after the code', () => asUser(ENC1, () => db.query(`select * from public.get_my_contact_details()`), { aal: 'aal2' }))
+await db.exec(`begin; delete from vault.secrets where name = 'bconnect_contact_key';`)
+try {
+  await expectError('without the key nothing is decrypted', () => db.query(`select public.contact_decrypt(phone_enc) from public.profiles where id = '${P2}'`), /encryption key is missing/)
+} finally { await db.exec('rollback;') }
 
 console.log(failures ? `\n${failures} FAILED` : '\nALL DATABASE CHECKS PASSED')
 process.exit(failures ? 1 : 0)

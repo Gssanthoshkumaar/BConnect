@@ -1,6 +1,6 @@
 # B Connect operations
 
-Last updated 2026-12-06. Live project: Supabase `kkcwwbcmgvgmywsrvysj`
+Last updated 2026-12-07. Live project: Supabase `kkcwwbcmgvgmywsrvysj`
 (flashbytes.dev organization), site https://b-connects.vercel.app.
 
 ## Security boundary
@@ -13,7 +13,7 @@ Last updated 2026-12-06. Live project: Supabase `kkcwwbcmgvgmywsrvysj`
 ## Database deployment
 
 1. Every change is a new file in `supabase/migrations/` (see CLAUDE.md, "Database change workflow"). Run `npm run test:db` and `npm run test:all-in-one` first; they apply the migrations to an in-memory Postgres and check the RLS, grants and RPCs as real users.
-2. All 14 migrations are applied to the live project and recorded in `supabase_migrations.schema_migrations`: 1–5 on 2026-11-23, 6 on 2026-11-24, 7–13 on 2026-11-25/26, 14 on 2026-12-06.
+2. Migrations 1–14 are applied to the live project and recorded in `supabase_migrations.schema_migrations`: 1–5 on 2026-11-23, 6 on 2026-11-24, 7–13 on 2026-11-25/26, 14 on 2026-12-06. **Migration 15 (encrypted phone and address) is written and tested but not yet applied**; it waits for the owner's approval.
 3. Apply only with the owner's approval, either with `supabase link --project-ref kkcwwbcmgvgmywsrvysj` + `supabase db push`, or by pasting the file into the dashboard SQL editor wrapped in `begin; … commit;` together with an insert into `supabase_migrations.schema_migrations` (version, name, statements). The editor warns about a "destructive operation" whenever a file drops and recreates a policy or trigger; that is expected for these re-runnable files.
 4. Then run the live smoke test (below) and check Supabase → Advisors (Security and Performance).
 5. Never run the scripts in `supabase/legacy-sql/`.
@@ -46,9 +46,28 @@ Directory names (10–12: the person's full name, whitespace normalised, cut at 
 
 Smoke checks 35–36 cover it.
 
+### Migration 15: phone numbers and addresses encrypted (written 2026-12-07, not yet applied)
+
+`20261207100000_encrypt_contact_details.sql`:
+
+- **What changes.** `profiles.phone_enc` and `profiles.address_enc` hold AES-256 ciphertext (pgcrypto, `extensions` schema). Two triggers encrypt whatever is written to `phone_number` / `address_line1` and leave those plain columns empty. Existing values are encrypted when the migration runs.
+- **The key.** 32 random bytes, created by the migration itself inside Supabase Vault as the secret `bconnect_contact_key`. It never appears in the repo, the browser or Vercel.
+- **Who can read them.** The browser can no longer select the columns. Only database functions decrypt: `get_my_contact_details()` (the owner, two-step checked), `get_donation_contacts()` (the other person on an accepted request, address only if shared) and `export_my_data()`.
+- **Sign-up metadata.** The sign-up form passes the phone in `auth.users` metadata; the trigger removes that plain copy once the profile exists.
+- **What it protects against.** Leaked backups or dumps, a mistaken column grant, logs and screenshots of table data. It does **not** stop someone with SQL-editor or service-role access, who can call the decrypt path.
+
+**Back up the key right after applying**, and keep it offline (password manager or printed, not in the repo or chat). Losing it makes every phone number and address unreadable for good:
+`select decrypted_secret from vault.decrypted_secrets where name = 'bconnect_contact_key';`
+
+To restore it on a new project, create the same secret before restoring the data: `select vault.create_secret('<saved key>', 'bconnect_contact_key', 'B Connect contact key');`. Never rotate it by hand: a new key cannot read values written with the old one.
+
+**Order matters: deploy first, migrate second.** The current app code works before and after this migration, but an older deployment asks the database for the plain columns and gets "permission denied" once they are closed. So: push the code, wait until the new Vercel deployment is live, then apply the migration in the SQL editor (wrapped in `begin; … commit;` with the `schema_migrations` insert, see step 3 above), run the live smoke test (check 37 confirms the encryption and that the browser role cannot read the columns), and back up the key.
+
+Legacy note: `contact_releases.requester_phone` / `donor_phone` (old hospital model) stay plain text; the table is empty on live and unused.
+
 ## Live smoke test
 
-After any migration, paste `scripts/live-smoke-test.sql` into the Supabase SQL editor and run it. It creates throwaway users inside one transaction that ends in `ROLLBACK` (nothing is kept) and records PASS/FAIL for **36 checks**. Last run: 2026-12-06, **36 / 36 PASS**, and afterwards 0 test users and 0 test organisations on the live project.
+After any migration, paste `scripts/live-smoke-test.sql` into the Supabase SQL editor and run it. It creates throwaway users inside one transaction that ends in `ROLLBACK` (nothing is kept) and records PASS/FAIL for **37 checks** (37 needs migration 15). Last run: 2026-12-06, **36 / 36 PASS** (before check 37 existed), and afterwards 0 test users and 0 test organisations on the live project.
 
 The dashboard shows only the result of the last statement. To see every check in one message, replace the final `select name, current_setting(…)` with a `do` block that gathers the same values with `string_agg` and ends in `raise exception 'SMOKE RESULTS: %', …;`. The exception also rolls everything back.
 
@@ -57,7 +76,7 @@ The dashboard shows only the result of the last statement. To see every check in
 For a new Supabase project, or to repair one by hand, paste `supabase/supabase_all_in_one.sql` into the SQL editor and run it.
 
 - **Safe on any project at or before this state.** It creates what is missing and updates functions, triggers and policies in place. It never deletes data, and it runs in one transaction.
-- **Checks itself.** The last statement returns a summary, which should read: 18 tables, 18 with RLS, 40 policies, 31 functions, 9 triggers, Realtime on for notifications, 0 anonymous grants, no unexpected policies.
+- **Checks itself.** The last statement returns a summary, which should read: 18 tables, 18 with RLS, 40 policies, 36 functions, 11 triggers, Realtime on for notifications, 0 anonymous grants, no unexpected policies.
 - **Possible dashboard warnings.** The editor may show a "destructive operation" or "tables without RLS" dialog. The script enables RLS on every table it creates, so it is safe to run as written ("Run query").
 - **Older databases.** A database that predates the migrations (for example with "O++" blood groups) needs the migrations, which include one-off data repairs, rather than this file.
 

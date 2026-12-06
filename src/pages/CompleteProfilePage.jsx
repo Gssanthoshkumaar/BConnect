@@ -4,6 +4,7 @@ import { AuthContext } from '../lib/auth'
 import { isSupabaseConfigured, supabase } from '../lib/supabaseClient'
 import { citiesFor, countries, statesFor } from '../lib/locationData'
 import { BLOOD_GROUPS, PROFILE_COLUMNS, friendlyError, locateCity } from '../lib/utils'
+import { withContactDetails } from '../lib/profileApi'
 import { normalisePhone, validateProfileCompletion } from '../lib/validation'
 import { needsProfileCompletion } from '../lib/profileCompletion.js'
 import { safeRedirect } from '../lib/safeRedirect.js'
@@ -129,7 +130,7 @@ export default function CompleteProfilePage() {
       } else {
         const { data, error } = await supabase.from('profiles').update(changes).eq('id', profile.id).select(PROFILE_COLUMNS).single()
         if (error) throw error
-        setProfile(data)
+        setProfile(await withContactDetails(data, { ...profile, ...changes }))
       }
       navigate(next, { replace: true })
     } catch (error) {

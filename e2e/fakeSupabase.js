@@ -132,8 +132,11 @@ export async function useFakeSupabase(page, backend) {
 
     // Database (PostgREST)
     const table = path.replace('/rest/v1/', '')
+    // Like the real database: phone and address are stored encrypted, so the
+    // profiles table never returns them; get_my_contact_details() does.
+    const withoutContact = (profile) => Object.fromEntries(Object.entries(profile).filter(([key]) => key !== 'phone_number' && key !== 'address_line1'))
     if (method === 'GET') {
-      if (table === 'profiles') return json(route, [backend.profile])
+      if (table === 'profiles') return json(route, [withoutContact(backend.profile)])
       if (table === 'donor_directory') return json(route, backend.donors)
       if (table === 'notifications') return json(route, backend.notifications)
       if (table === 'donation_requests') return json(route, backend.donationRequests)
@@ -165,6 +168,9 @@ export async function useFakeSupabase(page, backend) {
       request.status = 'CANCELLED'
       return json(route, request)
     }
+    if (table === 'rpc/get_my_contact_details') {
+      return json(route, [{ phone_number: backend.profile.phone_number || null, address_line1: backend.profile.address_line1 || null }])
+    }
     if (table === 'rpc/get_donation_contacts') {
       const request = findRequest()
       if (request?.status !== 'ACCEPTED') return json(route, { code: 'P0001', message: 'Contact details are shared only after the donor accepts' }, 400)
@@ -184,7 +190,7 @@ export async function useFakeSupabase(page, backend) {
     // Like PostgREST: a profile update answers with the saved row.
     if (method === 'PATCH' && table === 'profiles') {
       Object.assign(backend.profile, body)
-      return json(route, backend.profile)
+      return json(route, withoutContact(backend.profile))
     }
     if (method === 'PATCH') return route.fulfill({ status: 204 })
     return json(route, {})

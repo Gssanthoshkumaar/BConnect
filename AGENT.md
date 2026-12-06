@@ -74,7 +74,7 @@ procedure. If the two ever disagree, the stricter rule wins.
 | Translations | Node | `scripts/check-translations.mjs` | Every `t('…')` has Tamil; nothing unused |
 | Browser (end to end) | Playwright | `e2e/*.spec.js` | Real flows on the production build at 1280×610 and 375×667, fake Supabase |
 | Server functions | Vitest (node) | `src/test/chatbotService.test.js`, `emergencyNotify.test.js`, `chatContract.test.js` | Auth, validation, limits, quota/claim RPCs, fake `fetch` only |
-| Live (read-only) | SQL editor | `scripts/live-smoke-test.sql` | Ends in ROLLBACK; 36 checks |
+| Live (read-only) | SQL editor | `scripts/live-smoke-test.sql` | Ends in ROLLBACK; 37 checks |
 
 Rules for tests:
 - Mock `../lib/supabaseClient.js` and `../lib/authProviders.js`; tests must
@@ -141,7 +141,10 @@ Rules for tests:
 - All 14 migrations are applied live (7–13 on 2026-11-25/26, 14 on
   2026-12-06, through the dashboard SQL editor, recorded in
   `supabase_migrations.schema_migrations`; live smoke test 36 / 36). New
-  migrations still need the owner's approval.
+  migrations still need the owner's approval. Migration 15 (encrypted phone
+  and address; key in Supabase Vault) is written but NOT applied yet. Deploy
+  the code first, then apply it; afterwards the owner backs up the key
+  (docs/OPERATIONS.md). Never read or print the key yourself.
 - B Connect Assist: `ChatBot.jsx` is only the launcher; the panel
   (`components/chat/`) loads on first open. Buttons are answered in the
   browser (`chatIntents.js`, `chatbotContent.js`); only typed questions call

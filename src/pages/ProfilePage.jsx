@@ -2,6 +2,7 @@ import { useContext, useEffect, useRef, useState } from 'react'
 import { AuthContext } from '../lib/auth'
 import { supabase, isSupabaseConfigured } from '../lib/supabaseClient'
 import { PROFILE_COLUMNS, friendlyError, locateCity } from '../lib/utils'
+import { withContactDetails } from '../lib/profileApi'
 import { validateProfileEdit } from '../lib/validation'
 import Toast from '../components/Toast'
 import { citiesFor, statesFor } from '../lib/locationData'
@@ -81,8 +82,9 @@ export default function ProfilePage() {
     }
     const { data, error } = await supabase.from('profiles').update(changes).eq('id', profile.id).select(PROFILE_COLUMNS).single()
     if (error) throw error
-    setProfile(data)
-    return data
+    const next = await withContactDetails(data, { ...profile, ...changes })
+    setProfile(next)
+    return next
   }
 
   const handleLogout = async () => {

@@ -4,8 +4,11 @@
  */
 export const BLOOD_GROUPS = ['O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-']
 
-/** Columns of the signed-in user's own profile that the app reads. */
-export const PROFILE_COLUMNS = 'id, email, full_name, phone_number, blood_group, date_of_birth, last_donation_date, country, state, city, availability, donation_count, verified, avatar_url, address_line1, additional_info, share_address, created_at, updated_at'
+/**
+ * Columns of the signed-in user's own profile that the app reads. Phone and
+ * address are stored encrypted and come from withContactDetails() instead.
+ */
+export const PROFILE_COLUMNS = 'id, email, full_name, blood_group, date_of_birth, last_donation_date, country, state, city, availability, donation_count, verified, avatar_url, additional_info, share_address, created_at, updated_at'
 
 export function isValidBloodGroup(value) {
   return BLOOD_GROUPS.includes(value)

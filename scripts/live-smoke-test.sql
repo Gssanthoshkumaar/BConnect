@@ -210,9 +210,30 @@ begin
   perform public.send_donation_message(p2p.id, 'e2e hello');
   perform pg_temp.e2e_as(requester::text);
   select count(*) into n from public.get_donation_contacts(p2p.id);
-  perform pg_temp.e2e_check('31_p2p_contacts_after_accept', n = 1, n::text);
+  select phone_number into v from public.get_donation_contacts(p2p.id);
+  perform pg_temp.e2e_check('31_p2p_contacts_after_accept', n = 1 and v = '+919800000101', n::text || ' ' || coalesce(v, 'null'));
   select count(*) into n from public.donation_messages where request_id = p2p.id;
   perform pg_temp.e2e_check('32_p2p_chat_visible_to_participant', n = 1, n::text);
+  -- Phone and address are stored encrypted; the owner reads them back decrypted.
+  select phone_number into v from public.get_my_contact_details();
+  execute 'reset role';
+  select count(*) into n from public.profiles
+  where id in (donor, requester) and phone_number is null and address_line1 is null and phone_enc is not null
+    and position(convert_to('919800000', 'UTF8') in phone_enc) = 0;
+  -- Supabase grants differ from a test database: prove the browser role can
+  -- read neither the plain columns nor the ciphertext on this project.
+  perform pg_temp.e2e_check('37_phone_stored_encrypted',
+    n = 2 and v = '+919800000102'
+      and not has_column_privilege('authenticated', 'public.profiles', 'phone_number', 'SELECT')
+      and not has_column_privilege('authenticated', 'public.profiles', 'address_line1', 'SELECT')
+      and not has_column_privilege('authenticated', 'public.profiles', 'phone_enc', 'SELECT')
+      and not has_column_privilege('authenticated', 'public.profiles', 'address_enc', 'SELECT')
+      and not has_column_privilege('anon', 'public.profiles', 'phone_enc', 'SELECT')
+      and not has_column_privilege('authenticated', 'public.profiles', 'phone_enc', 'UPDATE')
+      and not has_column_privilege('authenticated', 'public.profiles', 'address_enc', 'UPDATE')
+      and not has_column_privilege('authenticated', 'public.profiles', 'phone_enc', 'INSERT')
+      and not has_column_privilege('authenticated', 'public.profiles', 'address_enc', 'INSERT'),
+    n::text || ' ' || coalesce(v, 'null'));
   perform pg_temp.e2e_as('e2e00000-0000-4000-8000-000000000003', 'aal2');
   select count(*) into n from public.donation_messages where request_id = p2p.id;
   perform pg_temp.e2e_check('33_p2p_chat_hidden_from_others', n = 0, n::text);
@@ -252,7 +273,8 @@ from unnest(array[
   '25_coordinator_needs_two_step', '26_export_my_data', '27_delete_refused_while_request_open',
   '28_delete_my_account_erases_identity', '29_p2p_request_pending', '30_p2p_no_contacts_before_accept',
   '31_p2p_contacts_after_accept', '32_p2p_chat_visible_to_participant', '33_p2p_chat_hidden_from_others',
-  '34_incomplete_profile_blocked', '35_ai_quota_and_alert_claim', '36_minor_dob_rejected'
+  '34_incomplete_profile_blocked', '35_ai_quota_and_alert_claim', '36_minor_dob_rejected',
+  '37_phone_stored_encrypted'
 ]) as name;
 
 rollback;

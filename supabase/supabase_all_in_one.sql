@@ -2,15 +2,16 @@
 -- B Connect — complete database schema in one file
 -- =============================================================================
 --
--- The final state of all fourteen files in supabase/migrations/ (2026-08-14 to
--- 2026-12-06), written as one script that can be pasted into the Supabase SQL
+-- The final state of all fifteen files in supabase/migrations/ (2026-08-14 to
+-- 2026-12-07), written as one script that can be pasted into the Supabase SQL
 -- Editor and run as a whole.
 --
 -- What it creates
---   18 tables with constraints, foreign keys and indexes; 31 functions;
---   9 triggers; row-level security on every table with 40 policies; column-
+--   18 tables with constraints, foreign keys and indexes; 36 functions;
+--   11 triggers; row-level security on every table with 40 policies; column-
 --   level grants for the `authenticated` role (nothing for `anon`); Realtime
---   for notifications.
+--   for notifications. Phone numbers and addresses are stored encrypted with
+--   a key that is created in Supabase Vault (never in this file).
 --
 -- Safe to run more than once
 --   * Nothing is dropped, truncated or deleted. Tables use CREATE ... IF NOT
@@ -46,7 +47,63 @@ begin;
 -- 1. Extensions and shared helpers
 -- -----------------------------------------------------------------------------
 
-create extension if not exists pgcrypto;
+create schema if not exists extensions;
+create extension if not exists pgcrypto with schema extensions;
+
+-- The key: created once, inside the database.
+do $$
+begin
+  if not exists (select 1 from vault.secrets where name = 'bconnect_contact_key') then
+    perform vault.create_secret(
+      encode(extensions.gen_random_bytes(32), 'hex'),
+      'bconnect_contact_key',
+      'B Connect: encrypts phone numbers and addresses. Keep an offline copy; losing it loses them.');
+  end if;
+end;
+$$;
+
+-- Encryption helpers. Called only from SECURITY DEFINER code; nobody else may run them.
+
+create or replace function public.contact_key()
+returns text
+language plpgsql
+stable
+set search_path = public, pg_temp
+as $$
+declare
+  k text;
+begin
+  select s.decrypted_secret into k from vault.decrypted_secrets s where s.name = 'bconnect_contact_key';
+  if k is null or char_length(k) < 32 then
+    raise exception 'Contact encryption key is missing' using errcode = '55000';
+  end if;
+  return k;
+end;
+$$;
+
+create or replace function public.contact_encrypt(p_value text)
+returns bytea
+language sql
+stable
+set search_path = public, pg_temp
+as $$
+  select case when nullif(btrim(p_value), '') is null then null
+    else extensions.pgp_sym_encrypt(btrim(p_value), public.contact_key(), 'cipher-algo=aes256') end;
+$$;
+
+create or replace function public.contact_decrypt(p_value bytea)
+returns text
+language sql
+stable
+set search_path = public, pg_temp
+as $$
+  select case when p_value is null then null
+    else extensions.pgp_sym_decrypt(p_value, public.contact_key()) end;
+$$;
+
+revoke all on function public.contact_key() from public, anon, authenticated;
+revoke all on function public.contact_encrypt(text) from public, anon, authenticated;
+revoke all on function public.contact_decrypt(bytea) from public, anon, authenticated;
 
 -- The eight real ABO/Rh blood groups. NULL and anything else are not valid.
 create or replace function public.is_valid_blood_group(value text)
@@ -99,6 +156,12 @@ create table if not exists public.profiles (
     and char_length(coalesce(additional_info, '')) <= 1000
   )
 );
+
+-- Added by later migrations, in their order: who may see the address (8) and
+-- the encrypted phone and address (15). The plain columns stay empty.
+alter table public.profiles add column if not exists share_address boolean not null default false;
+alter table public.profiles add column if not exists phone_enc bytea;
+alter table public.profiles add column if not exists address_enc bytea;
 
 -- Verified hospital / blood-bank partners. Provisioned server-side only.
 create table if not exists public.pilot_organizations (
@@ -705,7 +768,7 @@ as $$
     select 1 from public.profiles p
     where p.id = (select auth.uid())
       and public.is_valid_blood_group(p.blood_group)
-      and nullif(btrim(coalesce(p.phone_number, '')), '') is not null
+      and p.phone_enc is not null
       and nullif(btrim(coalesce(p.date_of_birth, '')), '') is not null
       and nullif(btrim(coalesce(p.city, '')), '') is not null
   );
@@ -753,7 +816,11 @@ begin
   return jsonb_build_object(
     'exported_at', now(),
     'format', 'b-connect-export-v2',
-    'profile', (select to_jsonb(p) - 'is_admin' from public.profiles p where p.id = uid),
+    -- Phone and address are stored encrypted: decrypt them for the owner.
+    'profile', (select (to_jsonb(p) - 'is_admin' - 'phone_enc' - 'address_enc')
+      || jsonb_build_object('phone_number', public.contact_decrypt(p.phone_enc),
+                            'address_line1', public.contact_decrypt(p.address_enc))
+      from public.profiles p where p.id = uid),
     'blood_requests', coalesce((
       select jsonb_agg(to_jsonb(r) - 'idempotency_key' order by r.created_at)
       from public.blood_requests r where r.requester_id = uid), '[]'::jsonb),
@@ -941,6 +1008,63 @@ grant execute on function public.delete_my_account() to authenticated;
 revoke all on function public.session_meets_mfa() from public, anon;
 grant execute on function public.session_meets_mfa() to authenticated;
 
+-- One trigger per column: an UPDATE that sets only the address must not be
+-- read as "clear the phone". Writing null or '' clears the value.
+create or replace function public.encrypt_profile_contact()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if tg_argv[0] = 'phone' then
+    if char_length(btrim(coalesce(new.phone_number, ''))) > 20 then
+      raise exception 'Enter a valid phone number with country code, for example +919876543210.' using errcode = '22023';
+    end if;
+    new.phone_enc := public.contact_encrypt(new.phone_number);
+    new.phone_number := null;
+    -- The sign-up form passes the phone in auth metadata; remove that plain copy.
+    update auth.users set raw_user_meta_data = raw_user_meta_data - 'phone_number'
+      where id = new.id and raw_user_meta_data ? 'phone_number';
+  elsif tg_argv[0] = 'address' then
+    if char_length(btrim(coalesce(new.address_line1, ''))) > 200 then
+      raise exception 'Keep the address under 200 characters.' using errcode = '22023';
+    end if;
+    new.address_enc := public.contact_encrypt(new.address_line1);
+    new.address_line1 := null;
+  end if;
+  return new;
+end;
+$$;
+
+revoke all on function public.encrypt_profile_contact() from public, anon, authenticated;
+
+-- The owner's own phone and address, decrypted (the browser cannot read the columns).
+create or replace function public.get_my_contact_details()
+returns table (phone_number text, address_line1 text)
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  uid uuid := auth.uid();
+begin
+  if uid is null then
+    raise exception 'Sign in first' using errcode = '42501';
+  end if;
+  if not public.session_meets_mfa() then
+    raise exception 'Enter your two-step verification code first' using errcode = '42501';
+  end if;
+  return query
+    select public.contact_decrypt(p.phone_enc), public.contact_decrypt(p.address_enc)
+    from public.profiles p where p.id = uid;
+end;
+$$;
+
+revoke all on function public.get_my_contact_details() from public, anon;
+grant execute on function public.get_my_contact_details() to authenticated;
+
 -- -----------------------------------------------------------------------------
 -- 5. Triggers
 -- -----------------------------------------------------------------------------
@@ -952,6 +1076,21 @@ for each row execute function public.bind_profile_email_to_identity();
 create or replace trigger profiles_reset_verification
 before update of blood_group, date_of_birth on public.profiles
 for each row execute function public.reset_verification_on_identity_change();
+
+create or replace trigger profiles_encrypt_phone
+before insert or update of phone_number on public.profiles
+for each row execute function public.encrypt_profile_contact('phone');
+
+create or replace trigger profiles_encrypt_address
+before insert or update of address_line1 on public.profiles
+for each row execute function public.encrypt_profile_contact('address');
+
+-- An older database may still hold plain values: re-writing them fires the
+-- triggers above (encrypts and empties). Nothing to do on an up-to-date one.
+update public.profiles set phone_number = phone_number where phone_number is not null;
+update public.profiles set address_line1 = address_line1 where address_line1 is not null;
+update auth.users set raw_user_meta_data = raw_user_meta_data - 'phone_number'
+  where raw_user_meta_data ? 'phone_number';
 
 create or replace trigger profiles_sync_donor_directory
 after insert or update of full_name, blood_group, city, availability, verified, donation_count
@@ -1026,10 +1165,18 @@ from anon, authenticated;
 
 -- profiles: own row only (see policies); never is_admin; never set verified,
 -- points, badges, donation_count or last_donation_date from the browser.
-grant select (id, email, full_name, phone_number, blood_group, date_of_birth,
+grant select (id, email, full_name, blood_group, date_of_birth,
   last_donation_date, country, state, city, availability, donation_count, points,
-  badges, verified, avatar_url, address_line1, additional_info, created_at, updated_at)
+  badges, verified, avatar_url, additional_info, created_at, updated_at)
   on public.profiles to authenticated;
+-- Phone and address are read only through get_my_contact_details().
+revoke select (phone_number, address_line1) on public.profiles from authenticated;
+-- The ciphertext is never readable or writable from outside: otherwise a member
+-- could copy someone else's ciphertext into their own row and have
+-- get_my_contact_details() decrypt it. (profiles has no table-wide grants; this
+-- states it for these columns and the tests check it.)
+revoke select (phone_enc, address_enc), insert (phone_enc, address_enc), update (phone_enc, address_enc)
+  on public.profiles from anon, authenticated;
 grant insert (id, email, full_name, phone_number, blood_group, date_of_birth,
   country, state, city, availability, avatar_url, address_line1, additional_info)
   on public.profiles to authenticated;
@@ -1209,7 +1356,7 @@ $$;
 -- Columns
 -- ---------------------------------------------------------------------------
 
-alter table public.profiles add column if not exists share_address boolean not null default false;
+-- (profiles.share_address is added with the profiles table in section 2.)
 
 alter table public.donation_requests add column if not exists city text;
 alter table public.donation_requests add column if not exists needed_by timestamptz;
@@ -1594,10 +1741,10 @@ begin
     raise exception 'Contact details are not available' using errcode = '22023';
   end if;
   return query
-    select p.id, p.full_name, p.phone_number,
+    select p.id, p.full_name, public.contact_decrypt(p.phone_enc),
       case when p.email like '%@no-email.invalid' then null else p.email end,
       p.city,
-      case when p.share_address then p.address_line1 else null end
+      case when p.share_address then public.contact_decrypt(p.address_enc) else null end
     from public.profiles p where p.id = other;
 end;
 $$;
@@ -1890,11 +2037,14 @@ create or replace trigger profiles_enforce_adult_date_of_birth
 before insert or update of date_of_birth on public.profiles
 for each row execute function public.enforce_adult_date_of_birth();
 
+-- Let the API see new functions at once, not after its next cache refresh.
+notify pgrst, 'reload schema';
+
 commit;
 
 -- -----------------------------------------------------------------------------
 -- Summary (read-only). Expected on a correct install:
---   tables 18, rls_enabled 18, policies 40, functions 31, triggers 9,
+--   tables 18, rls_enabled 18, policies 40, functions 36, triggers 11,
 --   realtime_notifications true, anon_table_grants 0, unexpected_policies none
 -- -----------------------------------------------------------------------------
 
@@ -1943,11 +2093,13 @@ select
      'is_active_coordinator', 'export_my_data', 'delete_my_account', 'session_meets_mfa', 'directory_display_name', 'profile_is_complete',
      'p2p_is_blocked', 'p2p_notify', 'p2p_caller', 'send_donation_request', 'respond_to_donation_request',
      'cancel_donation_request', 'get_donation_contacts', 'send_donation_message', 'set_user_block', 'report_user',
-     'consume_ai_quota', 'claim_emergency_alert', 'enforce_adult_date_of_birth')) as functions,
+     'consume_ai_quota', 'claim_emergency_alert', 'enforce_adult_date_of_birth',
+     'contact_key', 'contact_encrypt', 'contact_decrypt', 'encrypt_profile_contact', 'get_my_contact_details')) as functions,
   (select count(*) from pg_trigger where not tgisinternal and tgname in (
      'profiles_bind_email', 'profiles_reset_verification', 'profiles_sync_donor_directory',
      'blood_request_transition_guard', 'blood_requests_rate_limit', 'blood_requests_stamp_times',
-     'blood_request_audit', 'organization_applications_pending_cap', 'profiles_enforce_adult_date_of_birth')) as triggers,
+     'blood_request_audit', 'organization_applications_pending_cap', 'profiles_enforce_adult_date_of_birth',
+     'profiles_encrypt_phone', 'profiles_encrypt_address')) as triggers,
   exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'notifications') as realtime_notifications,
   (select count(*) from information_schema.role_table_grants g join bc_tables b on b.name = g.table_name
      where g.table_schema = 'public' and g.grantee = 'anon') as anon_table_grants,

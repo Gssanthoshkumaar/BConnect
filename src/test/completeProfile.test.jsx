@@ -12,7 +12,7 @@ import { mustCompleteProfileFirst, needsProfileCompletion } from '../lib/profile
 import { validateProfileCompletion } from '../lib/validation.js'
 import { safeRedirect } from '../lib/safeRedirect.js'
 
-const mocks = vi.hoisted(() => ({ payload: null, result: null }))
+const mocks = vi.hoisted(() => ({ payload: null, result: null, rpc: null }))
 
 vi.mock('../lib/supabaseClient.js', () => {
   const builder = {
@@ -21,7 +21,10 @@ vi.mock('../lib/supabaseClient.js', () => {
     select: () => builder,
     single: () => Promise.resolve(mocks.result()),
   }
-  return { isSupabaseConfigured: true, supabase: { from: () => builder } }
+  // Phone and address are stored encrypted: the saved row comes back without
+  // them and the page reads them through get_my_contact_details().
+  const rpc = (name) => { mocks.rpc = name; return Promise.resolve({ data: [{ phone_number: '+919800000001', address_line1: null }], error: null }) }
+  return { isSupabaseConfigured: true, supabase: { from: () => builder, rpc } }
 })
 
 // What a Google account looks like before it is completed.
@@ -30,7 +33,11 @@ const complete = { ...googleProfile, blood_group: 'B+', phone_number: '+91980000
 
 beforeEach(() => {
   mocks.payload = null
-  mocks.result = () => ({ data: { ...complete, availability: 'Available' }, error: null })
+  mocks.rpc = null
+  mocks.result = () => {
+    const { phone_number: _encrypted, ...row } = complete
+    return { data: { ...row, availability: 'Available' }, error: null }
+  }
 })
 afterEach(cleanup)
 
@@ -108,6 +115,8 @@ describe('Complete your profile', () => {
       full_name: 'Asha K', phone_number: '+919800000001', date_of_birth: '1995-04-12', blood_group: 'B+',
       country: 'India', state: 'Tamil Nadu', city: 'Madurai', availability: 'Available',
     })
+    expect(mocks.rpc).toBe('get_my_contact_details')
+    expect(setProfile).toHaveBeenCalledWith(expect.objectContaining({ phone_number: '+919800000001', blood_group: 'B+' }))
   })
 
   it('leaves Settings open so a person can still download or delete their data', () => {

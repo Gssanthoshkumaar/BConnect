@@ -45,7 +45,8 @@ export default function SharingSettings() {
     try {
       const { data, error } = await supabase.from('profiles').update({ share_address: next }).eq('id', profile.id).select(PROFILE_COLUMNS).single()
       if (error) throw error
-      setProfile(data)
+      // Phone and address are not in the returned row (stored encrypted); keep them.
+      setProfile({ ...profile, ...data })
       setNotice({ type: 'status', text: next ? 'Your address will be shared after a donor accepts.' : 'Your address will not be shared.' })
     } catch (error) {
       setNotice({ type: 'alert', text: friendlyError(error, 'The setting was not changed. Try again.') })

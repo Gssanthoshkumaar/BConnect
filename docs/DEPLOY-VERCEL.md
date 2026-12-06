@@ -15,8 +15,12 @@ needs is already in the repository:
 
 ## 1. Before you start
 
-- The Supabase database is ready (all 14 migrations are applied to project
-  `kkcwwbcmgvgmywsrvysj`; the AI and SMS functions need migration 14). For a brand-new Supabase project, run
+- The Supabase database is ready (migrations 1–14 are applied to project
+  `kkcwwbcmgvgmywsrvysj`; the AI and SMS functions need migration 14; migration 15,
+  encrypted phone and address, waits for approval). **Order for migration 15:
+  deploy this code first, then apply the migration.** The new code works on
+  both database states; an older deployment cannot read phone or address once
+  the migration has run). For a brand-new Supabase project, run
   `supabase/supabase_all_in_one.sql` in its SQL Editor first.
 - You have the project's **URL** and **anon (publishable) key** from
   Supabase → Project Settings → API. Never use the `service_role` key.

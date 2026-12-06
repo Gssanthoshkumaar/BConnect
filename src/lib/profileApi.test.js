@@ -1,0 +1,45 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('./supabaseClient.js', () => ({ supabase: {}, isSupabaseConfigured: true }))
+
+const { withContactDetails } = await import('./profileApi.js')
+const row = { id: 'u1', full_name: 'Asha K', city: 'Chennai' }
+const client = (result) => ({ rpc: vi.fn(async () => result) })
+
+afterEach(() => vi.restoreAllMocks())
+
+describe('withContactDetails (phone and address are stored encrypted)', () => {
+  it('adds the decrypted phone and address from get_my_contact_details', async () => {
+    const c = client({ data: [{ phone_number: '+919800000001', address_line1: '12 Temple Street' }], error: null })
+    const out = await withContactDetails(row, {}, c)
+    expect(c.rpc).toHaveBeenCalledWith('get_my_contact_details')
+    expect(out).toEqual({ ...row, phone_number: '+919800000001', address_line1: '12 Temple Street' })
+  })
+
+  it('uses what the page already knew when the call fails, so the profile never looks incomplete', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const out = await withContactDetails(row, { phone_number: '+919800000002', address_line1: null }, client({ data: null, error: { message: 'Failed to fetch' } }))
+    expect(out.phone_number).toBe('+919800000002')
+    expect(out.address_line1).toBeNull()
+  })
+
+  it('still works on a database before migration 15 (function missing)', async () => {
+    const query = { select: vi.fn(() => query), eq: vi.fn(() => query), maybeSingle: vi.fn(async () => ({ data: { phone_number: '+919800000003', address_line1: '4 Lake Road' }, error: null })) }
+    const c = { rpc: vi.fn(async () => ({ data: null, error: { code: 'PGRST202', message: 'Could not find the function' } })), from: vi.fn(() => query) }
+    const out = await withContactDetails(row, {}, c)
+    expect(c.from).toHaveBeenCalledWith('profiles')
+    expect(query.eq).toHaveBeenCalledWith('id', 'u1')
+    expect(out).toMatchObject({ phone_number: '+919800000003', address_line1: '4 Lake Road' })
+  })
+
+  it('leaves a missing row alone without calling the database', async () => {
+    const c = client({ data: [], error: null })
+    expect(await withContactDetails(null, {}, c)).toBeNull()
+    expect(c.rpc).not.toHaveBeenCalled()
+  })
+
+  it('never asks the profiles table for the phone or address columns', async () => {
+    const { PROFILE_COLUMNS } = await import('./utils.js')
+    expect(PROFILE_COLUMNS).not.toMatch(/phone_number|address_line1|_enc/)
+  })
+})
