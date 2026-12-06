@@ -23,13 +23,12 @@ describe('withContactDetails (phone and address are stored encrypted)', () => {
     expect(out.address_line1).toBeNull()
   })
 
-  it('still works on a database before migration 15 (function missing)', async () => {
-    const query = { select: vi.fn(() => query), eq: vi.fn(() => query), maybeSingle: vi.fn(async () => ({ data: { phone_number: '+919800000003', address_line1: '4 Lake Road' }, error: null })) }
-    const c = { rpc: vi.fn(async () => ({ data: null, error: { code: 'PGRST202', message: 'Could not find the function' } })), from: vi.fn(() => query) }
-    const out = await withContactDetails(row, {}, c)
-    expect(c.from).toHaveBeenCalledWith('profiles')
-    expect(query.eq).toHaveBeenCalledWith('id', 'u1')
-    expect(out).toMatchObject({ phone_number: '+919800000003', address_line1: '4 Lake Road' })
+  it('never falls back to reading the profiles columns, even if the function is missing', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const c = { rpc: vi.fn(async () => ({ data: null, error: { code: 'PGRST202', message: 'Could not find the function' } })), from: vi.fn() }
+    const out = await withContactDetails(row, { phone_number: '+919800000003', address_line1: null }, c)
+    expect(c.from).not.toHaveBeenCalled()
+    expect(out).toMatchObject({ phone_number: '+919800000003', address_line1: null })
   })
 
   it('leaves a missing row alone without calling the database', async () => {

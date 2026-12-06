@@ -10,7 +10,7 @@ needs is already in the repository:
 | --- | --- |
 | `vercel.json` | Framework (Vite), `npm ci`, `npm run build`, output `dist`; SPA routing (every page serves `index.html`, but missing `/assets/*` files return 404 and `/api/*` goes to the serverless functions); a 25-second limit for `api/*.js`; caching (hashed assets 1 year, logos and icons 7 days); security headers (CSP, HSTS, X-Frame-Options, Referrer-Policy, Permissions-Policy, COOP) |
 | `.vercelignore` | Leaves docs, SQL, scripts, tests and brand originals out of the deployment upload |
-| `package.json` → `engines.node` | Node 22.x or 24.x for the build |
+| `package.json` → `engines.node` | Node 22.x, 24.x or 26.x. Vercel uses the newest allowed major, so it must include the version chosen in Project Settings → Node.js Version (26.x), or Vercel overrides that setting |
 | `vite.config.js` | On Vercel, **stops the build** if the Supabase variables are missing or do not match the CSP; adds a `preconnect` to Supabase for a faster first load |
 
 ## 1. Before you start

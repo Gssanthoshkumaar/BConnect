@@ -15,13 +15,7 @@ import { supabase } from './supabaseClient.js'
 export async function withContactDetails(row, fallback = {}, client = supabase) {
   if (!row) return row
   try {
-    let { data, error } = await client.rpc('get_my_contact_details')
-    // PGRST202 = the function does not exist yet: a database before migration 15
-    // still has readable plain columns. Lets this code ship before the migration;
-    // remove once migration 15 is live.
-    if (error?.code === 'PGRST202') {
-      ;({ data, error } = await client.from('profiles').select('phone_number, address_line1').eq('id', row.id).maybeSingle())
-    }
+    const { data, error } = await client.rpc('get_my_contact_details')
     if (error) throw error
     const contact = (Array.isArray(data) ? data[0] : data) || {}
     return { ...row, phone_number: contact.phone_number ?? '', address_line1: contact.address_line1 ?? null }
