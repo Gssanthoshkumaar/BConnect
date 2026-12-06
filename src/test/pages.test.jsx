@@ -124,7 +124,8 @@ describe('Asking a donor directly', () => {
     expect(screen.getByRole('heading', { name: 'Ask this donor for help' })).toBeTruthy()
     expect(screen.getByText(/Never pay or accept money for blood/)).toBeTruthy()
     expect(screen.queryByText(/coordinator/i)).toBeNull()
-    expect(screen.getByText('Reviewed')).toBeTruthy()
+    // Nobody reviews donors since the person-to-person switch, so no review status is shown.
+    expect(screen.queryByText(/Reviewed|Not yet reviewed/)).toBeNull()
     await user.click(screen.getByRole('button', { name: 'Request' }))
     expect(screen.getByRole('dialog', { name: 'Ask Donor 2 for blood' })).toBeTruthy()
     await user.keyboard('{Escape}')
@@ -263,6 +264,12 @@ describe('Requests and shell', () => {
 
   it('redirects signed-out visitors to login', () => {
     renderWithAuth(<ProtectedRoute><p>secret</p></ProtectedRoute>, { auth: makeAuth({ session: null, user: null, profile: null }), route: '/requests' })
+    expect(screen.getByText('Login page')).toBeTruthy()
+    expect(screen.queryByText('secret')).toBeNull()
+  })
+
+  it('needs a real session: a profile left in memory after sign-out is not a sign-in', () => {
+    renderWithAuth(<ProtectedRoute><p>secret</p></ProtectedRoute>, { auth: makeAuth({ session: null, user: null }), route: '/profile' })
     expect(screen.getByText('Login page')).toBeTruthy()
     expect(screen.queryByText('secret')).toBeNull()
   })

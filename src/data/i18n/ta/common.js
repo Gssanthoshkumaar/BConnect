@@ -44,8 +44,7 @@ export default {
   'Page not found': 'பக்கம் கிடைக்கவில்லை',
 
   // Start-up, loading and crash screens
-  'Connect. Donate. Save Lives.': 'இணையுங்கள். தானம் செய்யுங்கள். உயிர் காப்போம்.',
-  'Preparing your emergency coordination dashboard…': 'உங்கள் அவசர ஒருங்கிணைப்புப் பலகை தயாராகிறது…',
+  'Getting B Connect ready…': 'B Connect தயாராகிறது…',
   'Loading B Connect…': 'B Connect ஏற்றப்படுகிறது…',
   'Something went wrong on this page': 'இந்தப் பக்கத்தில் ஏதோ தவறு நடந்தது',
   'Your details are safe. Try again, or go back to the home page. In a medical emergency, call 112 or 108 now.': 'உங்கள் விவரங்கள் பாதுகாப்பாக உள்ளன. மீண்டும் முயலுங்கள், அல்லது முகப்புப் பக்கத்துக்குச் செல்லுங்கள். மருத்துவ அவசரத்தில் இப்போதே 112 அல்லது 108 ஐ அழையுங்கள்.',

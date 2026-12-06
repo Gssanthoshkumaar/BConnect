@@ -151,6 +151,31 @@ const migrations = [
     ],
     forbidden: ['using (true)', 'grant all', 'drop '],
   },
+  {
+    file: 'supabase/migrations/20261206100000_ai_quota_alerts_adult_check.sql',
+    required: [
+      'create table if not exists public.ai_usage',
+      'alter table public.ai_usage enable row level security',
+      'revoke all on public.ai_usage from anon, authenticated',
+      'ai_usage_require_mfa',
+      'as restrictive for all to authenticated',
+      'function public.consume_ai_quota(',
+      'function public.claim_emergency_alert(',
+      'function public.enforce_adult_date_of_birth()',
+      'public.session_meets_mfa()',
+      'public.p2p_caller()',
+      'pg_advisory_xact_lock',
+      "at time zone 'asia/kolkata'",
+      'add column if not exists alerted_at timestamptz',
+      'set search_path = public, pg_temp',
+      'revoke all on function public.consume_ai_quota(integer) from public, anon',
+      'revoke all on function public.claim_emergency_alert(uuid) from public, anon',
+      'revoke all on function public.enforce_adult_date_of_birth() from public, anon, authenticated',
+      'before insert or update of date_of_birth on public.profiles',
+      'donors must be at least 18 years old.',
+    ],
+    forbidden: ['using (true)', 'grant all', 'drop ', 'to anon', 'grant select on public.ai_usage', 'grant insert', 'grant update'],
+  },
 ]
 
 const files = await readdir('supabase/migrations')

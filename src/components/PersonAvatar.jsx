@@ -11,11 +11,6 @@ const PALETTE = [
   'bg-orange-100 text-orange-900',
 ]
 
-const SIZES = {
-  md: 'h-11 w-11 text-base',
-  lg: 'h-12 w-12 text-lg',
-}
-
 // The same person always gets the same colour, whatever their name.
 function colourFor(id) {
   let hash = 0
@@ -24,12 +19,12 @@ function colourFor(id) {
 }
 
 /** Round avatar with the person's initial. Decorative: the name is always shown beside it. */
-export default function PersonAvatar({ id, name, isSystem = false, size = 'md' }) {
-  const box = `flex shrink-0 items-center justify-center rounded-full font-bold ${SIZES[size] || SIZES.md}`
+export default function PersonAvatar({ id, name, isSystem = false }) {
+  const box = 'flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-base font-bold'
   if (isSystem) {
     return (
       <span aria-hidden="true" className={`${box} bg-slate-900 text-white`}>
-        <Bell size={size === 'lg' ? 20 : 18} />
+        <Bell size={18} />
       </span>
     )
   }

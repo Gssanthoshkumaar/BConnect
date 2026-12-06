@@ -5,7 +5,7 @@ import { useT } from '../lib/i18n.js'
 import { BLOOD_GROUPS, compatibleDonorGroups, isValidBloodGroup } from '../lib/utils'
 import { OPEN_STATUSES } from '../lib/p2pApi.js'
 import RequestDonorDialog from '../components/RequestDonorDialog.jsx'
-import { MapPin, RefreshCw, ShieldCheck } from 'lucide-react'
+import { MapPin, RefreshCw } from 'lucide-react'
 
 // One page for the donor directory: a single row of patient blood groups.
 // Each button shows how many listed donors could give to that patient, and
@@ -27,7 +27,6 @@ export default function FindBloodPage() {
   const groupParam = searchParams.get('group')
   const patientGroup = isValidBloodGroup(groupParam) ? groupParam : ''
   const cityFilter = searchParams.get('city') || ''
-  const verifiedOnly = searchParams.get('verified') === '1'
 
   const setParams = (changes) => {
     const next = new URLSearchParams(searchParams)
@@ -50,10 +49,9 @@ export default function FindBloodPage() {
     return donors.filter((donor) => {
       if (myId && donor.id === myId) return false
       if (city && !donor.city.toLowerCase().includes(city)) return false
-      if (verifiedOnly && !donor.verified) return false
       return true
     })
-  }, [donors, cityFilter, verifiedOnly, myId])
+  }, [donors, cityFilter, myId])
 
   // How many listed donors could give to a patient of each blood group.
   const canHelpCount = useMemo(() => Object.fromEntries(BLOOD_GROUPS.map((group) => {
@@ -75,15 +73,15 @@ export default function FindBloodPage() {
           const local = Number(b.city.toLowerCase() === myCity) - Number(a.city.toLowerCase() === myCity)
           if (local) return local
         }
-        return Number(b.verified) - Number(a.verified)
+        return 0
       })
   }, [inScope, compatibleGroups, patientGroup, cityFilter, locationInfo])
 
-  const hasFilters = Boolean(patientGroup || cityFilter || verifiedOnly)
+  const hasFilters = Boolean(patientGroup || cityFilter)
 
   // Render the list in pages so a large directory stays fast on low-end
   // phones. Changing any filter starts again from the first page.
-  const filterKey = `${patientGroup}|${cityFilter}|${verifiedOnly}`
+  const filterKey = `${patientGroup}|${cityFilter}`
   const [shown, setShown] = useState({ key: filterKey, count: PAGE_SIZE })
   const visibleCount = shown.key === filterKey ? shown.count : PAGE_SIZE
   const visible = results.slice(0, visibleCount)
@@ -110,7 +108,7 @@ export default function FindBloodPage() {
                   type="button"
                   role="radio"
                   aria-checked={selected}
-                  onClick={() => setParams({ group, donor: '' })}
+                  onClick={() => setParams({ group })}
                   className={`flex min-h-[3.5rem] flex-col items-center justify-center rounded-lg border px-1 py-1.5 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400 focus-visible:ring-offset-2 ${selected
                     ? 'border-red-600 bg-red-600 text-white'
                     : 'border-slate-300 bg-white text-slate-800 hover:border-red-400'}`}
@@ -144,22 +142,13 @@ export default function FindBloodPage() {
               className="h-11 w-full rounded-lg border border-slate-300 bg-white pl-10 pr-3 text-sm text-slate-900 outline-none placeholder:text-slate-500 focus:border-red-500 focus:ring-2 focus:ring-red-100"
             />
           </label>
-          <label className="flex h-11 cursor-pointer items-center gap-2.5 rounded-lg border border-slate-300 px-3 text-sm font-medium text-slate-800">
-            <input
-              type="checkbox"
-              checked={verifiedOnly}
-              onChange={(e) => setParams({ verified: e.target.checked ? '1' : '' })}
-              className="h-4 w-4 rounded border-slate-300 text-red-600 focus:ring-red-500"
-            />
-            {t('Reviewed donors only')}
-          </label>
         </div>
         {(locationInfo?.city && cityFilter.toLowerCase() !== locationInfo.city.toLowerCase()) || hasFilters ? (
-          <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+          <div className="mt-2 flex flex-wrap gap-x-4 text-sm">
             {locationInfo?.city && cityFilter.toLowerCase() !== locationInfo.city.toLowerCase() ? (
-              <button type="button" onClick={() => setParams({ city: locationInfo.city })} className="font-medium text-red-700 hover:underline">{t('Use my city ({city})', { city: locationInfo.city })}</button>
+              <button type="button" onClick={() => setParams({ city: locationInfo.city })} className="inline-flex min-h-[44px] items-center font-medium text-red-700 hover:underline">{t('Use my city ({city})', { city: locationInfo.city })}</button>
             ) : null}
-            {hasFilters ? <button type="button" onClick={resetFilters} className="font-medium text-slate-700 hover:underline">{t('Clear all filters')}</button> : null}
+            {hasFilters ? <button type="button" onClick={resetFilters} className="inline-flex min-h-[44px] items-center font-medium text-slate-700 hover:underline">{t('Clear all filters')}</button> : null}
           </div>
         ) : null}
       </section>
@@ -168,7 +157,7 @@ export default function FindBloodPage() {
         <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-6 text-sm text-red-800">
           <p className="font-semibold">{t(status.error)}</p>
           <p className="mt-1">{t('This does not mean there are no donors. Check your connection and retry.')}</p>
-          <button type="button" onClick={() => refreshData()} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700">
+          <button type="button" onClick={() => refreshData()} className="mt-4 inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700">
             <RefreshCw size={14} aria-hidden="true" /> {t('Retry')}
           </button>
         </div>
@@ -200,7 +189,6 @@ export default function FindBloodPage() {
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5">
                           <h3 className="truncate text-base font-semibold text-slate-900">{donor.name}</h3>
-                          {donor.verified ? <ShieldCheck size={16} className="shrink-0 text-emerald-700" aria-label={t('Reviewed')} /> : null}
                         </div>
                         <p className="text-sm text-slate-600">{donor.blood_group} · {donor.city || t('City not shared')}</p>
                       </div>
@@ -232,7 +220,7 @@ export default function FindBloodPage() {
             ) : null}
             {results.length > visibleCount ? (
               <div className="flex justify-center">
-                <button type="button" onClick={() => setShown({ key: filterKey, count: visibleCount + PAGE_SIZE })} className="rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50">
+                <button type="button" onClick={() => setShown({ key: filterKey, count: visibleCount + PAGE_SIZE })} className="min-h-[44px] rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50">
                   {t('Show more ({count} left)', { count: results.length - visibleCount })}
                 </button>
               </div>
@@ -243,7 +231,7 @@ export default function FindBloodPage() {
                 <p className="mt-1 text-sm text-slate-600">{t('Try another city or clear the filters. For urgent needs, contact a nearby blood bank directly.')}</p>
                 <div className="mt-4 flex flex-wrap justify-center gap-2">
                   {hasFilters ? (
-                    <button type="button" onClick={resetFilters} className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50">{t('Clear filters')}</button>
+                    <button type="button" onClick={resetFilters} className="min-h-[44px] rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50">{t('Clear filters')}</button>
                   ) : null}
                 </div>
               </div>

@@ -66,6 +66,23 @@ describe('Two-step code at log-in', () => {
   })
 })
 
+describe('Two-step code at log-in: logging out', () => {
+  it('says so when logging out fails instead of failing silently', async () => {
+    const user = userEvent.setup()
+    const signOut = vi.fn(async () => { throw new Error('offline') })
+    mfa.factors = [{ id: 'f1', factor_type: 'totp', status: 'verified' }]
+    renderWithAuth(<TwoStepPrompt />, { auth: makeAuth({ signOut }), route: '/verify' })
+    await user.click(screen.getByRole('button', { name: 'Log out' }))
+    expect((await screen.findByRole('alert')).textContent).toBe('Logging out failed. Check your connection and try again.')
+  })
+
+  it('points to B Connect support, not a partner administrator', () => {
+    renderWithAuth(<TwoStepPrompt />, { auth: makeAuth(), route: '/verify' })
+    expect(screen.getByText(/Contact B Connect support to reset your two-step verification/)).toBeTruthy()
+    expect(screen.queryByText(/partner/i)).toBeNull()
+  })
+})
+
 describe('Two-step setup in Settings', () => {
   it('clears a half-finished setup, shows the QR code and key, and turns on', async () => {
     const user = userEvent.setup()

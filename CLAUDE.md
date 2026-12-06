@@ -45,16 +45,13 @@ There is no TypeScript; ESLint is the static check.
 - `src/pages/` route components (one per route, lazy-loaded).
 - `src/components/` shared UI. `PageShell` = header, nav, emergency strip,
   footer, icon-only mobile bottom nav. `AuthCard` + `AuthFields` +
-  `GoogleButton` = the sign-in/sign-up card: pointillist artwork
-  (`src/assets/auth/`, AVIF/WebP 1x/2x, never downloaded on phones; variants
-  `login`, `register`, `recovery`) beside the form, on a soft neutral blend
-  (no blurred copy of the art). `scripts/generate_auth_art.py` regenerates
-  the art (Python, numpy + Pillow; dev only).
+  `GoogleButton` = the sign-in card with artwork from `src/assets/auth/`
+  (never downloaded on phones; `scripts/generate_auth_art.py` remakes it).
 - `src/lib/` pure logic and integrations:
   - `supabaseClient.js` (client + password-recovery flag), `auth.js` (context),
   - `p2pApi.js` (person-to-person requests, contacts, chat, blocks, reports,
     `groupByPerson` for the chat-style notifications), `pilotApi.js`
-    (`newIdempotencyKey`; the old hospital RPC wrappers are unused),
+    (`newIdempotencyKey`, `markNotificationsRead`),
   - `utils.js` (blood compatibility, IST formatting, `locateCity`, `friendlyError`,
     `safeStorage`, `PROFILE_COLUMNS`), `validation.js`, `locationData.js`,
   - `authProviders.js` (asks Supabase if Google sign-in is on), `routeTitles.js`,
@@ -62,25 +59,28 @@ There is no TypeScript; ESLint is the static check.
   - `i18n.js` (`useT()`; English text is the key, Tamil in `src/data/i18n/ta/`,
     loaded only when chosen), `accountApi.js` (data export, account deletion),
     `mfa.js` (authenticator-app two-step), `captcha.js` (Cloudflare Turnstile).
-- `src/data/` static content (partner hospitals list, Tamil/English quotes).
-- `supabase/migrations/` the only schema source of truth (13 files, all
-  applied live). Hospital tables (`blood_requests`, partners, coordinators, …)
-  stay in the database, unused by the app.
+- `src/data/` static content (hospitals list, quotes, assistant content).
+- AI assistant: `ChatBot.jsx` is a tiny launcher; `chat/ChatPanel.jsx` and its
+  cards load only on first open. `chatbotApi.js` / `chatIntents.js` answer the
+  fixed chips locally; only typed questions go to `api/chatbot.js` (needs a
+  session; Gemini via `server/chatbotService.js`, key `GEMINI_API_KEY`, model
+  `GEMINI_MODEL`; server-only names, never `VITE_`). Daily limit in the DB
+  (`consume_ai_quota`); SMS via `api/emergency-notify.js` + `claim_emergency_alert`.
+  Never send phone/contact details in a request message or to the model.
+- `supabase/migrations/` the only schema source of truth (14 files;
+  all applied live). Hospital tables stay in the DB, unused.
   `supabase/supabase_all_in_one.sql` is the same final schema in one file.
   `supabase/legacy-sql/` is superseded — never run or extend it.
 - `scripts/` DB test harness, migration verifier, all-in-one equivalence test,
-  translation checker, live smoke test (34 checks, rolled back).
-- `e2e/` Playwright tests and `fakeSupabase.js` (the fake backend they use).
-- `config/deployCheck.mjs` deployment checks (Vercel build + `verify:vercel`).
+  translation checker, live smoke test (36 checks, rolled back).
+- `e2e/` Playwright + `fakeSupabase.js`; `config/deployCheck.mjs` deploy checks.
 - `brand/` original art (not shipped); `public/` only logos, favicon, robots.txt.
 
 Routes: `/`, `/login`, `/register`, `/forgot-password`, `/reset-password`,
-`/dashboard`, `/find-blood`, `/request-blood`, `/donor/:id`, `/notifications`
-(chat-style list, one row per person, filter chips), `/messages/:personId`
-(requests, accept/decline, contacts and chat with one person), `/profile`,
-`/settings`, `/privacy`, `/terms`, `/safety`; `/donors` → `/find-blood`,
-`/requests` → `/dashboard#requests`; old `/request/:id`, `/coordinator`,
-`/partner-apply` → `/dashboard`. Signed-in-only routes use `ProtectedRoute`.
+`/complete-profile`, `/dashboard`, `/find-blood`, `/request-blood`, `/donor/:id`,
+`/notifications`, `/messages/:personId` (requests, contacts and chat with one
+person), `/profile`, `/settings`, `/privacy`, `/terms`, `/safety`; old addresses
+redirect. Signed-in-only routes use `ProtectedRoute` (needs a real session).
 
 ## Security rules (non-negotiable)
 

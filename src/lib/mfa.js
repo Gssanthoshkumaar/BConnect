@@ -1,8 +1,8 @@
 import { supabase } from './supabaseClient.js'
 
 // Two-step verification with an authenticator app (TOTP). Supabase keeps the
-// factors; a session that has entered a code is "aal2", which the database
-// requires for every coordinator action.
+// factors; a session that has entered a code is "aal2". Once an account has an
+// authenticator app, the database gives a session below aal2 none of its data.
 
 export const CODE_PATTERN = /^\d{6}$/
 

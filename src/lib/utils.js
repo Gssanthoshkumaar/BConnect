@@ -29,10 +29,6 @@ export function compatibleDonorGroups(recipientGroup) {
   return BLOOD_GROUPS.filter((donorGroup) => bloodCompatibility[donorGroup].includes(recipientGroup))
 }
 
-export function canDonateTo(donorGroup, recipientGroup) {
-  return Boolean(bloodCompatibility[donorGroup]?.includes(recipientGroup))
-}
-
 /**
  * Reverse geocoding via OpenStreetMap Nominatim. Returns `null` when the
  * service cannot resolve a place, so callers never show a made-up city.
@@ -65,23 +61,6 @@ export async function fetchReverseGeocode(lat, lon, { fetchImpl = fetch, timeout
 }
 
 /**
- * Pseudonymous directory entries that could donate to the request, verified
- * entries first. The directory carries no location coordinates, so no
- * distance ranking is attempted.
- */
-export function matchRequestToDonors(request, donors) {
-  return donors
-    .filter((donor) => donor.availability === 'Available' && canDonateTo(donor.blood_group, request.blood_group))
-    .sort((a, b) => {
-      if (a.verified !== b.verified) return Number(b.verified) - Number(a.verified)
-      const sameCityA = a.city && request.city && a.city.toLowerCase() === request.city.toLowerCase()
-      const sameCityB = b.city && request.city && b.city.toLowerCase() === request.city.toLowerCase()
-      if (sameCityA !== sameCityB) return Number(sameCityB) - Number(sameCityA)
-      return (b.donation_count || 0) - (a.donation_count || 0)
-    })
-}
-
-/**
  * Finds the user's city once: browser geolocation, then reverse geocoding.
  * Resolves to { city, state, country } or rejects with a message that is safe
  * to show. Only the place names are returned; coordinates are discarded.
@@ -106,8 +85,8 @@ export function locateCity({ geolocation = typeof navigator === 'undefined' ? un
   })
 }
 
-// Requests are coordinated by Indian hospitals, so every deadline is shown and
-// entered in India Standard Time, whatever time zone the device is set to.
+// Donations happen at Indian blood banks and hospitals, so every deadline is
+// shown and entered in India Standard Time, whatever the device's time zone.
 export const APP_TIME_ZONE = 'Asia/Kolkata'
 
 function deviceIsInIndia() {
@@ -144,11 +123,6 @@ export function formatRelativeTime(value, now = new Date()) {
   const days = Math.round(hours / 24)
   if (days < 7) return `${days} d ago`
   return date.toLocaleDateString('en-IN', { dateStyle: 'medium', timeZone: APP_TIME_ZONE })
-}
-
-/** The deadline a request carries, formatted in IST. */
-export function requestDeadline(request) {
-  return request?.required_by ? formatDateTime(request.required_by) : ''
 }
 
 /** localStorage that never throws (private mode, blocked storage, SSR). */
@@ -188,5 +162,8 @@ export function friendlyError(error, fallback = 'Something went wrong. Please tr
   if (error?.code === '23505' && /duplicate key|unique constraint/i.test(message)) return 'This was already submitted. Refresh to see it.'
   // Messages raised by our own database functions are written for users.
   if (error?.code === '22023' || error?.code === '54000' || error?.code === '23505' || error?.code === 'P0001') return message
+  // The adults-only date-of-birth check (migration 14) raises 23514 with one of
+  // two user-facing messages; other check violations name internal constraints.
+  if (error?.code === '23514' && /^(Donors must be at least 18 years old\.|Enter a valid date of birth\.)$/.test(message)) return message
   return fallback
 }

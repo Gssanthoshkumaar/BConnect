@@ -7,7 +7,8 @@ import process from 'node:process'
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import { deploymentProblems } from './config/deployCheck.mjs'
-import { checkRateLimit, generateChatReply, sendTwilioAlert, validateChatPayload } from './server/chatbotService.js'
+import { handleChat } from './server/chatbotService.js'
+import { handleEmergencyNotify } from './server/emergencyNotify.js'
 
 function readJsonBody(req) {
   return new Promise((resolve, reject) => {
@@ -32,29 +33,20 @@ function localApiMiddleware(env) {
       server.middlewares.use('/api/chatbot', async (req, res, next) => {
         if (req.method !== 'POST') return next()
         res.setHeader('Content-Type', 'application/json')
-        const ip = req.socket?.remoteAddress || 'local'
-        const limit = checkRateLimit(ip)
-        if (!limit.allowed) {
-          res.statusCode = 429
-          res.setHeader('Retry-After', String(limit.retryAfterSec))
-          res.end(JSON.stringify({ error: `Too many requests. Please wait ${limit.retryAfterSec} seconds.` }))
-          return
-        }
+        let body
         try {
-          const body = await readJsonBody(req)
-          const validation = validateChatPayload(body)
-          if (!validation.valid) {
-            res.statusCode = 400
-            res.end(JSON.stringify({ error: validation.error }))
-            return
-          }
-          const result = await generateChatReply(validation, env)
-          res.statusCode = result.status
-          res.end(JSON.stringify(result.body))
+          body = await readJsonBody(req)
         } catch {
           res.statusCode = 400
           res.end(JSON.stringify({ error: 'Invalid JSON request.' }))
+          return
         }
+        // Same checks as the deployed endpoint (api/chatbot.js): a real
+        // session, per-IP and per-account limits, then Gemini or offline mode.
+        const result = await handleChat({ authorization: req.headers.authorization, body, ip: req.socket?.remoteAddress || 'local' }, env)
+        for (const [name, value] of Object.entries(result.headers)) res.setHeader(name, value)
+        res.statusCode = result.status
+        res.end(JSON.stringify(result.body))
       })
 
       server.middlewares.use('/api/emergency-notify', async (req, res, next) => {
@@ -62,15 +54,12 @@ function localApiMiddleware(env) {
         res.setHeader('Content-Type', 'application/json')
         try {
           const body = await readJsonBody(req)
-          const coordinatorPhone = env.TWILIO_COORDINATOR_PHONE || ''
-          const sms = coordinatorPhone
-            ? await sendTwilioAlert({
-                to: coordinatorPhone,
-                message: `B Connect Emergency: ${body?.units || 1} unit(s) of ${body?.bloodGroup || ''} needed at ${body?.hospitalName || ''}, ${body?.city || ''}.`,
-              }, env)
-            : { sent: false, reason: 'no_coordinator_phone' }
-          res.statusCode = 200
-          res.end(JSON.stringify({ ok: true, sms }))
+          // Same checks as the deployed endpoint: no SMS without a real session
+          // and a matching request.
+          const result = await handleEmergencyNotify({ authorization: req.headers.authorization, body }, env)
+          for (const [name, value] of Object.entries(result.headers)) res.setHeader(name, value)
+          res.statusCode = result.status
+          res.end(JSON.stringify(result.body))
         } catch {
           res.statusCode = 400
           res.end(JSON.stringify({ error: 'Invalid JSON request.' }))

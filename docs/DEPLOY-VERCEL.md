@@ -1,12 +1,13 @@
 # Deploying B Connect on Vercel
 
 B Connect is a static single-page app (Vite + React) that talks directly to
-Supabase, so Vercel only has to build it and serve the files. Everything Vercel
+Supabase, so Vercel mostly builds it and serves the files; two small serverless
+functions in `api/` run the AI assistant and the optional SMS alert. Everything Vercel
 needs is already in the repository:
 
 | File | What it sets up |
 | --- | --- |
-| `vercel.json` | Framework (Vite), `npm ci`, `npm run build`, output `dist`; SPA routing (every page serves `index.html`, but missing `/assets/*` files return 404); caching (hashed assets 1 year, logos 7 days); security headers (CSP, HSTS, X-Frame-Options, Referrer-Policy, Permissions-Policy, COOP) |
+| `vercel.json` | Framework (Vite), `npm ci`, `npm run build`, output `dist`; SPA routing (every page serves `index.html`, but missing `/assets/*` files return 404 and `/api/*` goes to the serverless functions); a 15-second limit for `api/*.js`; caching (hashed assets 1 year, logos 7 days); security headers (CSP, HSTS, X-Frame-Options, Referrer-Policy, Permissions-Policy, COOP) |
 | `.vercelignore` | Leaves docs, SQL, scripts, tests and brand originals out of the deployment upload |
 | `package.json` → `engines.node` | Node 22.x or 24.x for the build |
 | `vite.config.js` | On Vercel, **stops the build** if the Supabase variables are missing or do not match the CSP; adds a `preconnect` to Supabase for a faster first load |
@@ -51,6 +52,41 @@ add — the site is never published in a silent "preview mode".
 > **secret key** in Supabase → Authentication → Attack Protection → CAPTCHA
 > (provider Turnstile). In the other order every sign-in, sign-up and reset
 > fails until the site key is live.
+
+### Server-only variables (AI assistant and SMS alerts)
+
+The serverless functions in `api/` (`/api/chatbot`, `/api/emergency-notify`)
+read these at run time. Add them in the same place (**Settings → Environment
+Variables**, Production and Preview) with **exactly these names — never a
+`VITE_` prefix**. Vite copies every `VITE_*` variable into the public browser
+bundle, so the Vercel build and `npm run verify:vercel` fail if a variable
+named `VITE_*` contains `GEMINI`, `TWILIO`, `SERVICE_ROLE` or `SECRET`.
+
+| Name | Value |
+| --- | --- |
+| `GEMINI_API_KEY` | Google AI Studio API key for the Smart AI Blood Assistant |
+| `GEMINI_MODEL` | optional: Gemini model name; leave unset to use the default in `server/chatbotService.js` |
+| `TWILIO_ACCOUNT_SID` | optional: Twilio account SID (emergency SMS) |
+| `TWILIO_AUTH_TOKEN` | optional: Twilio auth token |
+| `TWILIO_PHONE_NUMBER` | optional: the Twilio number SMS are sent from |
+| `TWILIO_COORDINATOR_PHONE` | optional: the on-call coordinator's phone that receives the SMS |
+
+These are not build-time values, but Vercel only gives new values to new
+deployments, so **redeploy after adding or changing them**.
+
+- **Without `GEMINI_API_KEY`** the assistant still works in *offline guide
+  mode*: it answers with a fixed message and the quick actions (eligibility
+  check, app help, emergency request, blood banks), and no AI call is made.
+- **AI answers need a signed-in member.** `/api/chatbot` checks the caller's
+  Supabase session (with the anon key) and answers `401` without one. Each
+  account may ask 8 questions a minute and 60 a day, each IP 30 a minute
+  (in memory, per function instance), and common first questions are cached
+  for 6 hours, so repeats cost nothing.
+- **Without the Twilio variables** emergency requests still work; only the
+  coordinator SMS is skipped. An SMS is sent only for a signed-in member who
+  has just sent a matching request, at most 3 an hour per account.
+- Both functions are limited to 15 seconds (`functions` in `vercel.json`),
+  and `/api/*` is never rewritten to `index.html`.
 
 > Using a different Supabase project? Change both `connect-src` entries in
 > `vercel.json` (`https://<ref>.supabase.co` and `wss://<ref>.supabase.co`) to

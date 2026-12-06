@@ -35,12 +35,21 @@ const navLinkClass = ({ isActive }) =>
     ? 'font-semibold text-slate-900 after:absolute after:inset-x-0 after:bottom-0 after:h-[3px] after:rounded-t after:bg-red-400'
     : 'font-medium text-slate-600 hover:text-slate-900'}`
 
-function useDismiss(open, setOpen, ref) {
+// Closes a header panel on Escape or a click outside it. Escape gives focus
+// back to the panel's button, but only when focus was in the panel: it must
+// not pull focus away from wherever the user had moved it.
+function useDismiss(open, setOpen, ref, triggerRef) {
   useEffect(() => {
     if (!open) return undefined
     const close = (event) => {
-      if (event.type === 'keydown' && event.key !== 'Escape') return
-      if (event.type === 'mousedown' && ref.current?.contains(event.target)) return
+      if (event.type === 'keydown') {
+        if (event.key !== 'Escape') return
+        const focusWasInside = ref.current?.contains(document.activeElement)
+        setOpen(false)
+        if (focusWasInside) triggerRef.current?.focus()
+        return
+      }
+      if (ref.current?.contains(event.target)) return
       setOpen(false)
     }
     document.addEventListener('mousedown', close)
@@ -49,7 +58,7 @@ function useDismiss(open, setOpen, ref) {
       document.removeEventListener('mousedown', close)
       document.removeEventListener('keydown', close)
     }
-  }, [open, setOpen, ref])
+  }, [open, setOpen, ref, triggerRef])
 }
 
 export default function PageShell({ children }) {
@@ -61,9 +70,11 @@ export default function PageShell({ children }) {
   const [showLocationMenu, setShowLocationMenu] = useState(false)
   const [showAccountMenu, setShowAccountMenu] = useState(false)
   const locationRef = useRef(null)
+  const locationButtonRef = useRef(null)
   const accountRef = useRef(null)
-  useDismiss(showLocationMenu, setShowLocationMenu, locationRef)
-  useDismiss(showAccountMenu, setShowAccountMenu, accountRef)
+  const accountButtonRef = useRef(null)
+  useDismiss(showLocationMenu, setShowLocationMenu, locationRef, locationButtonRef)
+  useDismiss(showAccountMenu, setShowAccountMenu, accountRef, accountButtonRef)
 
   useEffect(() => {
     setShowAccountMenu(false)
@@ -87,19 +98,20 @@ export default function PageShell({ children }) {
             <span className="[--logo:32px] sm:[--logo:36px]"><BrandLogo size="var(--logo)" showText={false} decorative /></span>
             <span className="leading-tight">
               <span className="block text-base font-extrabold tracking-tight text-slate-900 sm:text-lg"><span className="text-red-600">B</span> Connect</span>
-              <span lang="en" className="hidden text-[11px] font-medium text-slate-600 sm:block">Blood donation, coordinated</span>
+              <span lang="en" className="hidden text-[11px] font-medium text-slate-600 sm:block">Blood donation, connected</span>
             </span>
           </Link>
 
           {/* The city picker stays in English in every language, by the owner's choice. */}
           <div lang="en" className="relative ml-1 sm:ml-4" ref={locationRef}>
             <button
+              ref={locationButtonRef}
               type="button"
               data-location-trigger
               aria-expanded={showLocationMenu}
               aria-controls="location-menu"
               onClick={() => setShowLocationMenu((current) => !current)}
-              className="inline-flex h-10 min-w-10 items-center justify-center gap-1.5 rounded-lg px-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+              className="inline-flex h-11 min-w-11 items-center justify-center gap-1.5 rounded-lg px-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
             >
               <MapPin size={18} className="text-red-400" aria-hidden="true" />
               {/* Icon-only on phones so the header fits a 360px screen. */}
@@ -113,7 +125,7 @@ export default function PageShell({ children }) {
                 <button
                   type="button"
                   onClick={() => { setShowLocationMenu(false); openLocationModal() }}
-                  className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-red-600 px-3 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700"
+                  className="mt-3 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-red-600 px-3 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700"
                 >
                   <MapPin size={15} aria-hidden="true" /> {locationInfo?.city ? 'Update my city' : 'Detect my city'}
                 </button>
@@ -121,7 +133,7 @@ export default function PageShell({ children }) {
                   <button
                     type="button"
                     onClick={() => { disableLocation(); setShowLocationMenu(false) }}
-                    className="mt-2 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+                    className="mt-2 min-h-[44px] w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
                   >
                     Forget my city
                   </button>
@@ -132,7 +144,7 @@ export default function PageShell({ children }) {
 
           <div className="ml-auto flex items-center gap-1.5 sm:gap-3">
             <LanguageSwitch compact />
-            <Link to="/request-blood" className="hidden items-center gap-2 rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-red-700 md:inline-flex">
+            <Link to="/request-blood" className="hidden min-h-[44px] items-center gap-2 rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-red-700 md:inline-flex">
               <PlusCircle size={16} aria-hidden="true" /> {t('Request blood')}
             </Link>
 
@@ -141,7 +153,7 @@ export default function PageShell({ children }) {
                 <Link
                   to="/notifications"
                   aria-label={unreadCount ? t('Notifications, {count} unread', { count: unreadCount }) : t('Notifications')}
-                  className="relative inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-700 transition hover:bg-slate-50 hover:text-slate-900"
+                  className="relative inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-700 transition hover:bg-slate-50 hover:text-slate-900"
                 >
                   <Bell size={21} aria-hidden="true" />
                   {unreadCount > 0 && (
@@ -151,42 +163,48 @@ export default function PageShell({ children }) {
                   )}
                 </Link>
                 <div className="relative" ref={accountRef}>
+                  {/* A disclosure (button + list of links), not an ARIA menu: menus
+                      promise arrow-key behaviour that plain links do not have. */}
                   <button
+                    ref={accountButtonRef}
                     type="button"
-                    aria-haspopup="menu"
                     aria-expanded={showAccountMenu}
+                    aria-controls="account-menu"
                     onClick={() => setShowAccountMenu((current) => !current)}
-                    className="inline-flex h-10 items-center gap-1.5 rounded-lg pl-1 pr-2 transition hover:bg-slate-50"
+                    className="inline-flex h-11 min-w-11 items-center justify-center gap-1.5 rounded-lg pl-1 pr-2 transition hover:bg-slate-50"
                   >
                     <span className="flex h-8 w-8 items-center justify-center rounded-full bg-red-600 text-sm font-bold text-white" aria-hidden="true">{initial}</span>
                     <span className="sr-only">{t('Account menu')}</span>
                     <ChevronDown size={14} className="hidden text-slate-500 sm:block" aria-hidden="true" />
                   </button>
                   {showAccountMenu && (
-                    <div role="menu" className="absolute right-0 z-50 mt-2 w-60 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-lift">
+                    <div id="account-menu" className="absolute right-0 z-50 mt-2 w-60 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-lift">
                       <div className="border-b border-slate-100 px-4 py-3">
                         <p className="truncate text-sm font-semibold text-slate-900">{profile?.full_name || t('Your account')}</p>
                         {profile?.email ? <p className="truncate text-xs text-slate-600">{profile.email}</p> : null}
                       </div>
                       {/* Dashboard is in the main navigation and notifications are on the bell. */}
-                      <MenuLink to="/profile" icon={User}>{t('Profile & availability')}</MenuLink>
-                      <MenuLink to="/settings" icon={Settings}>{t('Settings')}</MenuLink>
-                      <MenuLink to="/settings#help" icon={LifeBuoy}>{t('Help & safety')}</MenuLink>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => { setShowAccountMenu(false); signOut().catch((error) => console.warn('Sign-out failed:', error)) }}
-                        className="flex w-full items-center gap-3 border-t border-slate-100 px-4 py-2.5 text-left text-sm font-medium text-red-700 hover:bg-red-50"
-                      >
-                        <LogOut size={16} aria-hidden="true" /> {t('Log out')}
-                      </button>
+                      <ul>
+                        <li><MenuLink to="/profile" icon={User}>{t('Profile & availability')}</MenuLink></li>
+                        <li><MenuLink to="/settings" icon={Settings}>{t('Settings')}</MenuLink></li>
+                        <li><MenuLink to="/settings#help" icon={LifeBuoy}>{t('Help & safety')}</MenuLink></li>
+                        <li>
+                          <button
+                            type="button"
+                            onClick={() => { setShowAccountMenu(false); signOut().catch((error) => console.warn('Sign-out failed:', error)) }}
+                            className="flex min-h-[44px] w-full items-center gap-3 border-t border-slate-100 px-4 py-2.5 text-left text-sm font-medium text-red-700 hover:bg-red-50"
+                          >
+                            <LogOut size={16} aria-hidden="true" /> {t('Log out')}
+                          </button>
+                        </li>
+                      </ul>
                     </div>
                   )}
                 </div>
               </>
             ) : (
               // On phones the bottom bar already has "Sign in", and the header must fit 360px.
-              <Link to="/login" className="hidden rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-red-700 sm:inline-block">
+              <Link to="/login" className="hidden min-h-[44px] items-center rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-red-700 sm:inline-flex">
                 {t('Sign in')}
               </Link>
             )}
@@ -231,7 +249,7 @@ export default function PageShell({ children }) {
           <nav aria-label="Footer" className="w-full border-t border-white/10 pt-3 sm:w-auto sm:border-0 sm:pt-0">
             <ul className="mx-auto grid max-w-xs grid-cols-3 gap-x-4 gap-y-1 sm:flex sm:max-w-none sm:flex-wrap sm:justify-center sm:gap-x-5 sm:gap-y-0">
               {[['/safety', 'Help & safety'], ['/privacy', 'Privacy'], ['/terms', 'Terms']].map(([to, label]) => (
-                <li key={to}><Link to={to} className="inline-block py-1.5 transition hover:text-white sm:py-1">{label}</Link></li>
+                <li key={to}><Link to={to} className="inline-flex min-h-[44px] items-center transition hover:text-white">{label}</Link></li>
               ))}
             </ul>
           </nav>
@@ -278,7 +296,7 @@ function MenuLink(props) {
   const { to, children } = props
   const Icon = props.icon
   return (
-    <Link role="menuitem" to={to} className="flex items-center gap-3 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50">
+    <Link to={to} className="flex min-h-[44px] items-center gap-3 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50">
       <Icon size={16} className="text-slate-500" aria-hidden="true" /> {children}
     </Link>
   )

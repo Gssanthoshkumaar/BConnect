@@ -20,6 +20,12 @@ export default {
   'Accepted your request. Open to see their contact details.': 'உங்கள் கோரிக்கையை ஏற்றுக்கொண்டார். தொடர்பு விவரங்களைப் பார்க்கத் திறங்கள்.',
   'Cannot help right now. Try another donor.': 'இப்போது உதவ முடியாது. வேறு கொடையாளரை அணுகுங்கள்.',
   'A blood request was closed': 'ஒரு இரத்தக் கோரிக்கை மூடப்பட்டது',
+  // Live alert toasts (src/lib/alertText.js)
+  'Someone asked you for blood. Open your alerts to answer.': 'ஒருவர் உங்களிடம் இரத்தம் கேட்டுள்ளார். பதிலளிக்க அறிவிப்புகளைத் திறக்கவும்.',
+  'A donor accepted your request. Open your alerts to see their contact details.': 'ஒரு கொடையாளர் உங்கள் கோரிக்கையை ஏற்றுக்கொண்டார். தொடர்பு விவரங்களைப் பார்க்க அறிவிப்புகளைத் திறக்கவும்.',
+  'A donor cannot help right now. Try another donor.': 'ஒரு கொடையாளரால் இப்போது உதவ முடியாது. வேறு கொடையாளரை அணுகுங்கள்.',
+  'New message from {name}: {text}': '{name} அனுப்பிய புதிய செய்தி: {text}',
+  'You have a new alert.': 'உங்களுக்கு ஒரு புதிய அறிவிப்பு வந்துள்ளது.',
   'Donor': 'கொடையாளர்',
   'B Connect member': 'B Connect உறுப்பினர்',
 
@@ -78,6 +84,7 @@ export default {
   'Contact details': 'தொடர்பு விவரங்கள்',
   'Loading contact details…': 'தொடர்பு விவரங்கள் ஏற்றப்படுகின்றன…',
   'Contact details could not be loaded.': 'தொடர்பு விவரங்களை ஏற்ற முடியவில்லை.',
+  'Contact details are no longer shared for this request.': 'இந்தக் கோரிக்கைக்குத் தொடர்பு விவரங்கள் இனி பகிரப்படுவதில்லை.',
   'Call': 'அழை',
   'Address': 'முகவரி',
   'Address not shared': 'முகவரி பகிரப்படவில்லை',

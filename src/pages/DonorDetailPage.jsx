@@ -21,7 +21,7 @@ export default function DonorDetailPage() {
       <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-8 text-sm text-red-800">
         <h1 className="text-lg font-semibold">{t('The donor directory could not be loaded')}</h1>
         <p className="mt-2">{t('This does not mean the donor is gone. Check your connection and retry.')}</p>
-        <button type="button" onClick={() => refreshData()} className="mt-4 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700">{t('Retry')}</button>
+        <button type="button" onClick={() => refreshData()} className="mt-4 min-h-[44px] rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700">{t('Retry')}</button>
       </div>
     )
   }
@@ -33,7 +33,7 @@ export default function DonorDetailPage() {
         {!dataStatus.donors.loading ? (
           <>
             <p className="mt-3 text-sm text-slate-600">{t('This donor may no longer be listed as available.')}</p>
-            <Link to="/find-blood" className="mt-6 inline-flex rounded-lg border border-slate-200 px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">{t('Back to Find blood')}</Link>
+            <Link to="/find-blood" className="mt-6 inline-flex min-h-[44px] items-center rounded-lg border border-slate-200 px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">{t('Back to Find blood')}</Link>
           </>
         ) : null}
       </div>
@@ -53,9 +53,8 @@ export default function DonorDetailPage() {
             <p className="mt-3 text-sm text-slate-600">{donor.blood_group} · {donor.city || t('City not shared')}</p>
           </div>
         </div>
-        <dl className="mt-8 grid gap-4 sm:grid-cols-3">
+        <dl className="mt-8 grid gap-4 sm:grid-cols-2">
           <Info label={t('Availability')} value={t(donor.availability)} />
-          <Info label={t('Review status')} value={donor.verified ? t('Reviewed') : t('Not yet reviewed')} />
           <Info label={t('Can donate red cells to')} value={(bloodCompatibility[donor.blood_group] || []).join(', ')} />
         </dl>
       </section>

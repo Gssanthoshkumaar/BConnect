@@ -4,6 +4,8 @@ import { LanguageContext } from '../lib/i18n.js'
 // React can only catch render errors in a class component, so this is the
 // one class in the app. Without it a crash in any page leaves a blank screen.
 // `resetKey` (the current path) clears the error when the user navigates away.
+// `fallback`, when given, is shown instead of the full-page message: a crash
+// in a side widget (the assistant) should hide that widget, not the page.
 export default class ErrorBoundary extends Component {
   static contextType = LanguageContext
 
@@ -26,6 +28,7 @@ export default class ErrorBoundary extends Component {
 
   render() {
     if (!this.state.failed) return this.props.children
+    if ('fallback' in this.props) return this.props.fallback ?? null
     const { t } = this.context
     return (
       <main className="grid min-h-screen place-items-center bg-slate-50 px-4 text-slate-900">

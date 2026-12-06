@@ -5,7 +5,7 @@
 import { CITIES_AND_HOSPITALS } from './hospitals.js'
 
 // City / district centre coordinates for distance estimation & map links.
-export const CITY_COORDS = {
+const CITY_COORDS = {
   Chennai: { lat: 13.0827, lng: 80.2707, state: 'Tamil Nadu' },
   Coimbatore: { lat: 11.0168, lng: 76.9558, state: 'Tamil Nadu' },
   Madurai: { lat: 9.9252, lng: 78.1198, state: 'Tamil Nadu' },
@@ -138,7 +138,7 @@ export function cityFromPinCode(pin) {
   return null
 }
 
-export function haversineKm(lat1, lng1, lat2, lng2) {
+function haversineKm(lat1, lng1, lat2, lng2) {
   const R = 6371
   const dLat = ((lat2 - lat1) * Math.PI) / 180
   const dLng = ((lng2 - lng1) * Math.PI) / 180
@@ -148,7 +148,7 @@ export function haversineKm(lat1, lng1, lat2, lng2) {
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
 }
 
-export const VERIFIED_BLOOD_BANKS = Object.entries(CITIES_AND_HOSPITALS).flatMap(([city, hospitals]) => {
+const VERIFIED_BLOOD_BANKS = Object.entries(CITIES_AND_HOSPITALS).flatMap(([city, hospitals]) => {
   const cityCoord = CITY_COORDS[city] || { lat: 13.0827, lng: 80.2707, state: 'Tamil Nadu' }
   return hospitals.map((name, idx) => {
     const details = VERIFIED_DETAILS[name]
@@ -164,9 +164,6 @@ export const VERIFIED_BLOOD_BANKS = Object.entries(CITIES_AND_HOSPITALS).flatMap
       contact: details?.contact || null,
       lat,
       lng,
-      // Stock is intentionally null unless a live verified inventory source exists.
-      stock: null,
-      stockVerifiedAt: null,
       directionsUrl: `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${name}, ${city}`)}`,
       mapUrl: `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=15/${lat}/${lng}`,
     }
@@ -175,12 +172,12 @@ export const VERIFIED_BLOOD_BANKS = Object.entries(CITIES_AND_HOSPITALS).flatMap
 
 /**
  * Finds verified blood banks matching a city/district, PIN code, or GPS coordinates.
- * Never invents fictional blood banks or stock.
+ * Never invents fictional blood banks or stock: no live stock source exists, so
+ * none is returned.
  */
 export function findVerifiedBloodBanks({ query = '', coords = null, limit = 5 } = {}) {
   const trimmed = String(query || '').trim()
-  const pinCity = cityFromPinCode(trimmed)
-  const searchCity = (pinCity || trimmed).toLowerCase()
+  const searchCity = (cityFromPinCode(trimmed) || trimmed).toLowerCase()
 
   let refLat = coords?.lat ?? null
   let refLng = coords?.lng ?? null
@@ -195,37 +192,19 @@ export function findVerifiedBloodBanks({ query = '', coords = null, limit = 5 } 
     }
   }
 
-  const withDistance = VERIFIED_BLOOD_BANKS.map((bank) => {
-    const distanceKm =
-      refLat != null && refLng != null ? haversineKm(refLat, refLng, bank.lat, bank.lng) : null
-    const cityMatch =
-      searchCity &&
-      (bank.city.toLowerCase() === searchCity ||
-        bank.city.toLowerCase().includes(searchCity) ||
-        bank.address.toLowerCase().includes(searchCity))
-    return { ...bank, distanceKm, cityMatch: Boolean(cityMatch) }
-  })
+  const hasRef = refLat != null && refLng != null
+  const byDistance = (a, b) => (a.distanceKm ?? 999) - (b.distanceKm ?? 999)
+  const withDistance = VERIFIED_BLOOD_BANKS.map((bank) => ({
+    ...bank,
+    distanceKm: hasRef ? haversineKm(refLat, refLng, bank.lat, bank.lng) : null,
+  }))
 
   if (searchCity) {
-    const exact = withDistance.filter((b) => b.cityMatch)
-    if (exact.length > 0) {
-      return {
-        resolvedCity: pinCity || exact[0].city,
-        banks: exact
-          .sort((a, b) => (a.distanceKm ?? 999) - (b.distanceKm ?? 999))
-          .slice(0, limit),
-      }
-    }
+    const inCity = withDistance.filter((bank) =>
+      bank.city.toLowerCase().includes(searchCity) || bank.address.toLowerCase().includes(searchCity),
+    )
+    if (inCity.length > 0) return inCity.sort(byDistance).slice(0, limit)
   }
 
-  if (refLat != null && refLng != null) {
-    return {
-      resolvedCity: pinCity || trimmed || null,
-      banks: withDistance
-        .sort((a, b) => (a.distanceKm ?? 999) - (b.distanceKm ?? 999))
-        .slice(0, limit),
-    }
-  }
-
-  return { resolvedCity: null, banks: [] }
+  return hasRef ? withDistance.sort(byDistance).slice(0, limit) : []
 }

@@ -44,6 +44,9 @@ declare
   p2p public.donation_requests;
   n integer;
   v text;
+  quota_ok boolean;
+  first_claim boolean;
+  second_claim boolean;
 begin
   -- Donor registers: profile with a spoofed email, opted in as available.
   perform pg_temp.e2e_as(donor::text);
@@ -186,6 +189,22 @@ begin
   exception when others then
     perform pg_temp.e2e_check('30_p2p_no_contacts_before_accept', sqlerrm like '%after the donor accepts%', sqlerrm);
   end;
+  -- Server limits: the AI quota counts a signed-in member's question, and the
+  -- emergency SMS alert for a fresh waiting request can be claimed only once.
+  quota_ok := public.consume_ai_quota(60);
+  first_claim := public.claim_emergency_alert(p2p.id);
+  second_claim := public.claim_emergency_alert(p2p.id);
+  perform pg_temp.e2e_check('35_ai_quota_and_alert_claim', quota_ok and first_claim and not second_claim,
+    format('quota %s, first claim %s, second claim %s', quota_ok, first_claim, second_claim));
+  -- Adults only: the database refuses a date of birth under 18 (India time).
+  begin
+    update public.profiles
+    set date_of_birth = to_char((now() at time zone 'Asia/Kolkata')::date - interval '16 years', 'YYYY-MM-DD')
+    where id = requester;
+    perform pg_temp.e2e_check('36_minor_dob_rejected', false, 'minor date of birth saved');
+  exception when check_violation then
+    perform pg_temp.e2e_check('36_minor_dob_rejected', sqlerrm like '%at least 18%', sqlerrm);
+  end;
   perform pg_temp.e2e_as(donor::text);
   perform public.respond_to_donation_request(p2p.id, true);
   perform public.send_donation_message(p2p.id, 'e2e hello');
@@ -233,7 +252,7 @@ from unnest(array[
   '25_coordinator_needs_two_step', '26_export_my_data', '27_delete_refused_while_request_open',
   '28_delete_my_account_erases_identity', '29_p2p_request_pending', '30_p2p_no_contacts_before_accept',
   '31_p2p_contacts_after_accept', '32_p2p_chat_visible_to_participant', '33_p2p_chat_hidden_from_others',
-  '34_incomplete_profile_blocked'
+  '34_incomplete_profile_blocked', '35_ai_quota_and_alert_claim', '36_minor_dob_rejected'
 ]) as name;
 
 rollback;

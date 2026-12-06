@@ -127,10 +127,16 @@ function ContactCard({ requestId }) {
   }, [requestId, attempt])
 
   if (state.loading) return <p role="status" className="mt-4 text-sm text-slate-600">{t('Loading contact details…')}</p>
-  if (state.error || !state.contact) {
+  // The call worked but returned nothing: the sharing window has ended (7 days
+  // after the needed-by date) or one person blocked the other. That is normal,
+  // not a failure, so there is nothing to retry.
+  if (!state.error && !state.contact) {
+    return <p role="status" className="mt-4 rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-700">{t('Contact details are no longer shared for this request.')}</p>
+  }
+  if (state.error) {
     return (
       <div role="alert" className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-800">
-        <p className="font-semibold">{t(state.error || 'Contact details could not be loaded.')}</p>
+        <p className="font-semibold">{t(state.error)}</p>
         <button type="button" onClick={() => setAttempt((n) => n + 1)} className={`mt-2 min-h-[44px] rounded-lg bg-white px-4 text-sm font-bold text-red-800 ring-1 ring-red-200 ${focusRing}`}>{t('Retry')}</button>
       </div>
     )

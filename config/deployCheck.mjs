@@ -20,9 +20,22 @@ export function cspSupabaseHosts(vercelConfig) {
   return { https: hosts('https'), wss: hosts('wss') }
 }
 
+// Vite copies every VITE_* variable the app reads into the public bundle, so a
+// server secret must never carry that prefix (GEMINI_API_KEY, TWILIO_*, ...).
+const SECRET_NAME = /GEMINI|TWILIO|SERVICE_ROLE|SECRET/i
+
+/** Names (never values) of VITE_* variables that look like server secrets. */
+export function exposedSecretNames(env) {
+  return Object.keys(env || {}).filter((name) => /^VITE_/i.test(name) && SECRET_NAME.test(name)).sort()
+}
+
 /** Problems with the build environment; an empty list means ready to deploy. */
 export function deploymentProblems(env, vercelConfig) {
   const problems = []
+  const exposed = exposedSecretNames(env)
+  if (exposed.length) {
+    problems.push(`These variables would be published in the browser bundle: ${exposed.join(', ')}. Rename them without the VITE_ prefix (e.g. GEMINI_API_KEY) so they stay on the server, then redeploy.`)
+  }
   const missing = REQUIRED_ENV.filter((name) => !env[name] || /your-|placeholder/i.test(env[name]))
   if (missing.length) {
     problems.push(`Missing environment variables: ${missing.join(', ')}. Add them in Vercel → Project → Settings → Environment Variables (Production and Preview), then redeploy.`)

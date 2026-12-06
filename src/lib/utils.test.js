@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   BLOOD_GROUPS,
-  canDonateTo,
   compatibleDonorGroups,
   fetchReverseGeocode,
   formatDateTime,
@@ -9,8 +8,6 @@ import {
   friendlyError,
   isValidBloodGroup,
   locateCity,
-  matchRequestToDonors,
-  requestDeadline,
   todayInIndia,
 } from './utils.js'
 
@@ -29,31 +26,6 @@ describe('blood group rules', () => {
     expect(compatibleDonorGroups('A+').sort()).toEqual(['A+', 'A-', 'O+', 'O-'].sort())
     expect(compatibleDonorGroups('B-').sort()).toEqual(['B-', 'O-'].sort())
     expect(compatibleDonorGroups('nonsense')).toEqual([])
-  })
-
-  it('knows donation direction', () => {
-    expect(canDonateTo('O-', 'AB+')).toBe(true)
-    expect(canDonateTo('AB+', 'O-')).toBe(false)
-  })
-})
-
-describe('matchRequestToDonors', () => {
-  const donors = [
-    { id: 'b', blood_group: 'B+', city: 'Chennai', availability: 'Available', verified: true },
-    { id: 'o-other', blood_group: 'O-', city: 'Madurai', availability: 'Available', verified: false },
-    { id: 'a-local', blood_group: 'A+', city: 'Chennai', availability: 'Available', verified: false },
-    { id: 'o-verified', blood_group: 'O+', city: 'Madurai', availability: 'Available', verified: true },
-    { id: 'a-unavailable', blood_group: 'A+', city: 'Chennai', availability: 'Unavailable', verified: true },
-  ]
-
-  it('keeps only available, compatible donors with verified and local first', () => {
-    const result = matchRequestToDonors({ blood_group: 'A+', city: 'Chennai' }, donors).map((d) => d.id)
-    expect(result).toEqual(['o-verified', 'a-local', 'o-other'])
-  })
-
-  it('does not depend on distance data the directory does not have', () => {
-    const result = matchRequestToDonors({ blood_group: 'O-', city: '' }, donors)
-    expect(result.map((d) => d.id)).toEqual(['o-other'])
   })
 })
 
@@ -82,15 +54,12 @@ describe('formatting helpers', () => {
     expect(formatRelativeTime('not a date', now)).toBe('')
   })
 
-  it('prefers the typed deadline and falls back to the legacy text column', () => {
-    expect(requestDeadline({})).toBe('')
-    expect(requestDeadline({ required_by: '2026-11-24T04:30:00Z' })).not.toBe('')
-    expect(requestDeadline({})).toBe('')
-  })
-
   it('only surfaces safe error messages', () => {
     expect(friendlyError({ message: 'TypeError: Failed to fetch' })).toMatch(/offline/)
     expect(friendlyError({ message: 'new row violates row-level security policy' })).toMatch(/permission/)
+    // The adults-only database check (migration 14) speaks to users; other check violations do not.
+    expect(friendlyError({ code: '23514', message: 'Donors must be at least 18 years old.' })).toBe('Donors must be at least 18 years old.')
+    expect(friendlyError({ code: '23514', message: 'new row for relation "profiles" violates check constraint "profiles_text_limits"' }, 'Fallback')).toBe('Fallback')
     expect(friendlyError({ code: '22023', message: 'Choose a valid blood group' })).toBe('Choose a valid blood group')
     expect(friendlyError({ code: '42P01', message: 'relation "x" does not exist' }, 'Fallback')).toBe('Fallback')
   })

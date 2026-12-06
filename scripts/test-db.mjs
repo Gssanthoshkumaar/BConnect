@@ -108,6 +108,8 @@ if (ALL_IN_ONE) {
   await expectOk('directory full-names migration is re-runnable', async () => db.exec(await read('supabase/migrations/20261126100000_directory_full_names.sql')))
   await expectOk('complete-profile migration applies', async () => db.exec(await read('supabase/migrations/20261126120000_require_complete_profile.sql')))
   await expectOk('complete-profile migration is re-runnable', async () => db.exec(await read('supabase/migrations/20261126120000_require_complete_profile.sql')))
+  await expectOk('AI quota, alert and adult-check migration applies', async () => db.exec(await read('supabase/migrations/20261206100000_ai_quota_alerts_adult_check.sql')))
+  await expectOk('AI quota, alert and adult-check migration is re-runnable', async () => db.exec(await read('supabase/migrations/20261206100000_ai_quota_alerts_adult_check.sql')))
 }
 const unindexed = await db.query(`select c.conrelid::regclass::text as tbl, a.attname as col from pg_constraint c
   join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
@@ -463,6 +465,84 @@ await asUser(G1, () => db.query(`update public.profiles set phone_number = '+919
 const gDir2 = await asUser(G1, () => db.query(`select count(*)::int as n from public.donor_directory`))
 gDir2.rows[0]?.n > 0 ? ok('after completing the profile the directory opens') : fail('after completing the profile the directory opens', JSON.stringify(gDir2.rows))
 await expectError('browsers cannot call profile_is_complete as anon', () => asAnon(() => db.query(`select public.profile_is_complete()`)), /permission denied/)
+
+// Shared limits for the server functions: AI questions per day, one SMS alert per hour.
+const R1 = 'b1b1b1b1-0000-4000-8000-000000000001'
+const R2 = 'b1b1b1b1-0000-4000-8000-000000000002'
+const E1 = 'b1b1b1b1-0000-4000-8000-0000000000e1'
+const E2 = 'b1b1b1b1-0000-4000-8000-0000000000e2'
+const N1 = 'b1b1b1b1-0000-4000-8000-0000000000f1'
+for (const [id, name, availability] of [[R1, 'Ravi Kumar', 'Unavailable'], [R2, 'Lakshmi Devi', 'Unavailable'], [E1, 'Arun Prakash', 'Available'], [E2, 'Divya Mohan', 'Available']]) {
+  const email = `limits-${id}@example.test`
+  await db.exec(`insert into auth.users (id, email) values ('${id}', '${email}')`)
+  await asUser(id, () => db.query(`insert into public.profiles (id, email, full_name, phone_number, date_of_birth, blood_group, city, availability) values ('${id}', '${email}', '${name}', '+9197000${id.slice(-5)}', '1988-08-08', 'O+', 'Chennai', '${availability}')`))
+}
+await db.exec(`insert into auth.users (id, email) values ('${N1}', 'no-profile@example.test')`)
+
+const quota = (uid, limit, claims) => asUser(uid, () => db.query(`select public.consume_ai_quota(${limit}) as ok`), claims).then((r) => r.rows[0]?.ok)
+const quotaRun = []
+for (let i = 0; i < 4; i++) quotaRun.push(await quota(R1, 3))
+JSON.stringify(quotaRun) === '[true,true,true,false]' ? ok('AI quota counts up to the limit, then refuses') : fail('AI quota counts up to the limit, then refuses', JSON.stringify(quotaRun))
+const r1Count = await db.query(`select count from public.ai_usage where user_id = '${R1}' and day = (now() at time zone 'Asia/Kolkata')::date`)
+r1Count.rows[0]?.count === 3 ? ok('a refused question is not counted') : fail('a refused question is not counted', JSON.stringify(r1Count.rows))
+await quota(R2, 3) === true ? ok("another member's AI quota is separate") : fail("another member's AI quota is separate", 'refused')
+const noProfile = [await quota(N1, 0), await quota(N1, 0)]
+JSON.stringify(noProfile) === '[true,false]' ? ok('AI quota works without a complete profile and clamps the limit to at least 1') : fail('AI quota works without a complete profile and clamps the limit to at least 1', JSON.stringify(noProfile))
+const big = []
+for (let i = 0; i < 201; i++) big.push(await quota(R2, 100000))
+big.filter(Boolean).length === 199 && big.at(-1) === false ? ok('AI quota limit is capped at 200 a day') : fail('AI quota limit is capped at 200 a day', `${big.filter(Boolean).length} counted`)
+await db.exec(`insert into public.ai_usage (user_id, day, count) values ('${R1}', (now() at time zone 'Asia/Kolkata')::date - 30, 5)`)
+await quota(R1, 10)
+const oldRows = await db.query(`select count(*)::int as n from public.ai_usage where user_id = '${R1}' and day < (now() at time zone 'Asia/Kolkata')::date - 7`)
+oldRows.rows[0].n === 0 ? ok('old AI counters are cleaned up') : fail('old AI counters are cleaned up', oldRows.rows[0].n)
+await expectError('anonymous cannot use the AI quota', () => asAnon(() => db.query(`select public.consume_ai_quota(60)`)), /permission denied/)
+await expectError('browser cannot read AI usage', () => asUser(R1, () => db.query(`select * from public.ai_usage`)), /permission denied/)
+await expectError('browser cannot write AI usage', () => asUser(R1, () => db.query(`insert into public.ai_usage (user_id, day, count) values ('${R1}', current_date + 1, 0)`)), /permission denied/)
+await expectError('password-only session of a two-step account cannot use the AI quota', () => quota(P3, 60), /two-step verification code/)
+await quota(P3, 60, { aal: 'aal2' }) === true ? ok('the same account can use the AI quota after the code') : fail('the same account can use the AI quota after the code', 'refused')
+
+const claim = (uid, id, claims) => asUser(uid, () => db.query(`select public.claim_emergency_alert('${id}') as ok`), claims).then((r) => r.rows[0]?.ok)
+const reqA = (await send(R1, E1)).rows[0]
+await claim(R2, reqA.id) === false ? ok("cannot claim an alert for someone else's request") : fail("cannot claim an alert for someone else's request", 'claimed')
+await claim(R1, reqA.id) === true ? ok('requester claims one alert for a fresh waiting request') : fail('requester claims one alert for a fresh waiting request', 'refused')
+const stampedA = await db.query(`select alerted_at is not null as stamped from public.donation_requests where id = '${reqA.id}'`)
+stampedA.rows[0]?.stamped ? ok('claimed request records alerted_at') : fail('claimed request records alerted_at', JSON.stringify(stampedA.rows))
+await claim(R1, reqA.id) === false ? ok('the same request cannot be alerted twice') : fail('the same request cannot be alerted twice', 'claimed again')
+const reqB = (await send(R1, E2)).rows[0]
+await claim(R1, reqB.id) === false ? ok('a second request within the hour gets no alert') : fail('a second request within the hour gets no alert', 'claimed')
+const reqC = (await send(R2, E1)).rows[0]
+await db.exec(`update public.donation_requests set created_at = now() - interval '20 minutes' where id = '${reqC.id}'`)
+await claim(R2, reqC.id) === false ? ok('a request older than 15 minutes gets no alert') : fail('a request older than 15 minutes gets no alert', 'claimed')
+await db.exec(`update public.donation_requests set created_at = now() where id = '${reqC.id}'`)
+await claim(R2, reqC.id) === true ? ok('a fresh request of another member still gets its alert') : fail('a fresh request of another member still gets its alert', 'refused')
+await claim(R1, '00000000-0000-4000-8000-0000000000ff') === false ? ok('an unknown request gets no alert') : fail('an unknown request gets no alert', 'claimed')
+await db.exec(`update public.donation_requests set alerted_at = now() - interval '61 minutes' where id = '${reqA.id}'`)
+await asUser(E2, () => db.query(`select public.respond_to_donation_request('${reqB.id}', false)`))
+await claim(R1, reqB.id) === false ? ok('an answered request gets no alert') : fail('an answered request gets no alert', 'claimed')
+await expectError('anonymous cannot claim an alert', () => asAnon(() => db.query(`select public.claim_emergency_alert('${reqA.id}')`)), /permission denied/)
+await expectError('an incomplete profile cannot claim an alert', () => claim(N1, reqA.id), /Complete your profile first/)
+await expectError('password-only session of a two-step account cannot claim an alert', () => claim(P3, reqA.id), /two-step verification code/)
+await expectError('browser cannot set alerted_at directly', () => asUser(R1, () => db.query(`update public.donation_requests set alerted_at = null where id = '${reqA.id}'`)), /permission denied/)
+
+// Adults only: the database checks the date of birth, not just the form.
+const istYearsAgo = (spec) => `to_char((now() at time zone 'Asia/Kolkata')::date - interval '${spec}', 'YYYY-MM-DD')`
+const setDob = (uid, expr) => asUser(uid, () => db.query(`update public.profiles set date_of_birth = ${expr} where id = '${uid}' returning date_of_birth`))
+await expectError('a 17-year-old is refused', () => setDob(R1, istYearsAgo('17 years')), /at least 18 years old/)
+await expectError('a day short of 18 is refused', () => setDob(R1, `to_char((now() at time zone 'Asia/Kolkata')::date - interval '18 years' + interval '1 day', 'YYYY-MM-DD')`), /at least 18 years old/)
+await expectOk('turning 18 today is accepted', () => setDob(R1, istYearsAgo('18 years')))
+await expectError('an impossible date is refused', () => setDob(R1, `'1990-02-30'`), /valid date of birth/)
+await expectError('a date in another format is refused', () => setDob(R1, `'05/05/1990'`), /valid date of birth/)
+await expectError('a date in the future is refused', () => setDob(R1, istYearsAgo('-1 year')), /valid date of birth/)
+await expectError('an age over 100 is refused', () => setDob(R1, istYearsAgo('101 years')), /valid date of birth/)
+await expectOk('an adult date of birth is accepted', () => setDob(R1, `'1985-07-07'`))
+await expectOk('an empty date of birth is allowed', () => setDob(R2, `''`))
+await expectOk('a missing date of birth is allowed', () => setDob(R2, 'null'))
+const M1 = 'b1b1b1b1-0000-4000-8000-0000000000f2'
+await db.exec(`insert into auth.users (id, email) values ('${M1}', 'minor@example.test')`)
+await expectError('a minor cannot create a profile', () => asUser(M1, () => db.query(`insert into public.profiles (id, email, full_name, date_of_birth) values ('${M1}', 'minor@example.test', 'Minor', ${istYearsAgo('15 years')})`)), /at least 18 years old/)
+await db.exec(`set session_replication_role = replica; update public.profiles set date_of_birth = '05/05/1990' where id = '${R2}'; set session_replication_role = origin;`)
+await expectOk('saving an unchanged older date of birth is allowed', () => asUser(R2, () => db.query(`update public.profiles set date_of_birth = '05/05/1990', city = 'Erode' where id = '${R2}'`)))
+await expectError('changing it still needs a valid date', () => setDob(R2, `'06/05/1990'`), /valid date of birth/)
 
 console.log(failures ? `\n${failures} FAILED` : '\nALL DATABASE CHECKS PASSED')
 process.exit(failures ? 1 : 0)

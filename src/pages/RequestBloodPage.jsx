@@ -1,6 +1,6 @@
 import { Fragment, useContext, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { RefreshCw, ShieldCheck } from 'lucide-react'
+import { RefreshCw } from 'lucide-react'
 import { AuthContext } from '../lib/auth'
 import { useT } from '../lib/i18n.js'
 import { BLOOD_GROUPS, compatibleDonorGroups } from '../lib/utils.js'
@@ -46,7 +46,7 @@ export default function RequestBloodPage() {
         }
         const exact = Number(b.blood_group === group) - Number(a.blood_group === group)
         if (exact) return exact
-        return Number(b.verified) - Number(a.verified)
+        return 0
       })
   }, [donors, group, city, user])
 
@@ -137,7 +137,6 @@ export default function RequestBloodPage() {
                             <span className="min-w-0 flex-1">
                               <span className="flex items-center gap-1.5">
                                 <span className="truncate font-semibold text-slate-900">{donor.name}</span>
-                                {donor.verified ? <ShieldCheck size={15} className="shrink-0 text-emerald-700" aria-label={t('Reviewed')} /> : null}
                               </span>
                               <span className="block text-sm text-slate-600">{donor.blood_group} · {donor.city || t('City not shared')}</span>
                               {asked ? <span id={`asked-${donor.id}`} className="block text-xs font-semibold text-slate-700">{t('Already asked')}</span> : null}

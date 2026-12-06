@@ -25,7 +25,7 @@
       ]
     },
     {
-      "source": "/(favicon-32\\.png|b-connect-logo-.*)",
+      "source": "/(bc-favicon-32\\.png|bc-mark-.*|bc-logo-.*|bc-apple-touch-.*)",
       "headers": [
         { "key": "Cache-Control", "value": "public, max-age=604800, stale-while-revalidate=86400" }
       ]
@@ -38,6 +38,9 @@
     }
   ],
   "rewrites": [
-    { "source": "/((?!assets/).*)", "destination": "/index.html" }
-  ]
+    { "source": "/((?!assets/|api/).*)", "destination": "/index.html" }
+  ],
+  "functions": {
+    "api/*.js": { "maxDuration": 25 }
+  }
 }

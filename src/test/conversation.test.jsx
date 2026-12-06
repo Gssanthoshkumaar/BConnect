@@ -86,6 +86,21 @@ describe('Conversation', () => {
     expect(supabase.rpc).toHaveBeenCalledWith('get_donation_contacts', { p_request_id: 'r2' })
   })
 
+  it('says contact details are no longer shared when the database returns none (no error, no Retry)', async () => {
+    supabase.rpc.mockImplementation(async (name) => (name === 'get_donation_contacts' ? { data: [], error: null } : { data: null, error: null }))
+    open('p2', { requests: [accepted] })
+    expect(await screen.findByText('Contact details are no longer shared for this request.')).toBeTruthy()
+    expect(screen.queryByText('Contact details could not be loaded.')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+    expect(screen.queryByRole('link', { name: /Call/ })).toBeNull()
+  })
+
+  it('still offers Retry when loading contact details fails', async () => {
+    supabase.rpc.mockImplementation(async (name) => (name === 'get_donation_contacts' ? { data: null, error: { message: 'Failed to fetch' } } : { data: null, error: null }))
+    open('p2', { requests: [accepted] })
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeTruthy()
+  })
+
   it('loads the chat and sends a message with Enter', async () => {
     const user = userEvent.setup()
     open('p2', { requests: [accepted] })

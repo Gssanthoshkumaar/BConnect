@@ -20,6 +20,8 @@ import TwoStepPrompt from '../components/TwoStepPrompt.jsx'
 import RequestDonorDialog from '../components/RequestDonorDialog.jsx'
 import DashboardPage from '../pages/DashboardPage.jsx'
 import CompleteProfilePage from '../pages/CompleteProfilePage.jsx'
+import DonorDetailPage from '../pages/DonorDetailPage.jsx'
+import NotFoundPage from '../pages/NotFoundPage.jsx'
 import { makeAuth, renderWithAuth } from './renderWithAuth.jsx'
 
 vi.mock('../lib/supabaseClient.js', () => ({ isSupabaseConfigured: false, supabase: {} }))
@@ -45,6 +47,9 @@ const cases = [
   ['notifications', <PageShell key="n"><NotificationsPage /></PageShell>, '/notifications'],
   ['settings', <PageShell key="s"><SettingsPage /></PageShell>, '/settings'],
   ['safety', <PageShell key="l"><LegalPage /></PageShell>, '/safety'],
+  ['privacy', <PageShell key="pv"><LegalPage /></PageShell>, '/privacy'],
+  ['terms', <PageShell key="tm"><LegalPage /></PageShell>, '/terms'],
+  ['page not found', <PageShell key="nf"><NotFoundPage /></PageShell>, '/no-such-page'],
   // Signed-in users are redirected away from these, so they are checked signed out.
   // (/login itself is a placeholder route in renderWithAuth, so use another path.)
   ['login', <LoginPage key="lg" />, '/sign-in', 'signed-out'],
@@ -76,6 +81,16 @@ describe('accessibility (axe-core)', () => {
       path: '/messages/:personId',
     })
     expect(container.querySelector('h1')).not.toBeNull()
+    expect(await violations(container)).toEqual([])
+  })
+
+  it('donor detail page has no detectable violations', async () => {
+    const { container } = renderWithAuth(<PageShell><DonorDetailPage /></PageShell>, {
+      auth: makeAuth({ donors, notifications }),
+      route: '/donor/d1',
+      path: '/donor/:id',
+    })
+    expect(container.querySelector('h1')?.textContent).toMatch(/Donor 1a2b/)
     expect(await violations(container)).toEqual([])
   })
 

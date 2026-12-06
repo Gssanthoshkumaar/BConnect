@@ -164,6 +164,51 @@ describe('request blood page', () => {
     expect((await within(dialog).findByRole('status')).textContent).toMatch(/Request sent to Donor Three/)
   })
 
+  it('keeps a city outside the hospital list and sends it (regression: it was dropped)', async () => {
+    const user = userEvent.setup()
+    renderWithAuth(<RequestBloodPage />, { auth: makeAuth({ donors }), route: '/request-blood' })
+    const cityField = screen.getByLabelText('City where blood is needed')
+    await user.clear(cityField)
+    await user.type(cityField, 'Guwahati')
+    await user.click(screen.getByRole('radio', { name: 'A+' }))
+    await user.click(screen.getByRole('checkbox', { name: /Donor Two/ }))
+    await user.click(screen.getByRole('button', { name: 'Request selected donors' }))
+    const dialog = screen.getByRole('dialog')
+
+    expect(within(dialog).getByLabelText('City').value).toBe('Other')
+    expect(within(dialog).getByLabelText('City name').value).toBe('Guwahati')
+    // No hospital list for that city, so the hospital is typed.
+    expect(within(dialog).queryByLabelText('Hospital / blood bank')).toBeNull()
+    await user.type(within(dialog).getByLabelText('Hospital or blood bank name'), 'Gauhati Medical College')
+    fireEvent.change(within(dialog).getByLabelText('Date needed'), { target: { value: soonDate() } })
+    await user.click(within(dialog).getByRole('button', { name: 'Send request' }))
+
+    await waitFor(() => expect(mocks.rpc).toHaveBeenCalledTimes(1))
+    expect(mocks.rpc.mock.calls[0][1]).toMatchObject({ p_city: 'Guwahati', p_hospital_name: 'Gauhati Medical College' })
+  })
+
+  it('lets you choose "Other city" and refuses a city name that is too short', async () => {
+    const user = userEvent.setup()
+    const dialog = await chooseDonors(user, ['Donor Two'])
+    await user.selectOptions(within(dialog).getByLabelText('City'), 'Other')
+    const name = within(dialog).getByLabelText('City name')
+    expect(name.getAttribute('maxlength')).toBe('80')
+    await user.type(name, 'X')
+    await user.type(within(dialog).getByLabelText('Hospital or blood bank name'), 'Town Blood Bank')
+    fireEvent.change(within(dialog).getByLabelText('Date needed'), { target: { value: soonDate() } })
+    await user.click(within(dialog).getByRole('button', { name: 'Send request' }))
+
+    expect(name.getAttribute('aria-invalid')).toBe('true')
+    expect(document.activeElement).toBe(name)
+    expect(document.getElementById(name.getAttribute('aria-describedby')).textContent).toBe('Enter the city of the hospital (2 to 80 characters).')
+    expect(mocks.rpc).not.toHaveBeenCalled()
+
+    await user.type(name, 'yz')
+    await user.click(within(dialog).getByRole('button', { name: 'Send request' }))
+    await waitFor(() => expect(mocks.rpc).toHaveBeenCalledTimes(1))
+    expect(mocks.rpc.mock.calls[0][1]).toMatchObject({ p_city: 'Xyz', p_hospital_name: 'Town Blood Bank' })
+  })
+
   it('closes on Escape and gives focus back to the button that opened it', async () => {
     const user = userEvent.setup()
     await chooseDonors(user, ['Donor Two'])
@@ -210,6 +255,29 @@ describe('profile editing', () => {
     expect((await screen.findByRole('alert')).textContent).toMatch(/not saved/i)
     expect(setProfile).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: 'Save changes' })).toBeTruthy()
+  })
+
+  it('marks and focuses the field in error, with the message beside the form (not only a toast)', async () => {
+    const user = userEvent.setup()
+    const setProfile = vi.fn()
+    renderWithAuth(<ProfilePage />, { auth: makeAuth({ setProfile }) })
+    await user.click(screen.getByRole('button', { name: 'Edit profile' }))
+    const city = screen.getByLabelText('City')
+    await user.selectOptions(city, '')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    const alert = screen.getByRole('alert')
+    expect(alert.textContent).toBe('Enter your city.')
+    expect(city.getAttribute('aria-invalid')).toBe('true')
+    expect(city.getAttribute('aria-describedby')).toBe(alert.id)
+    expect(document.activeElement).toBe(city)
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(mocks.update.payload).toBeNull()
+
+    // Fixing the field clears the error.
+    await user.selectOptions(city, 'Chennai')
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(city.getAttribute('aria-invalid')).toBeNull()
   })
 
   // Regression: one tap on "Available — tap to hide" took a donor out of Find blood.

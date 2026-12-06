@@ -1,230 +1,369 @@
-import { Buffer } from 'node:buffer'
 import process from 'node:process'
+import { CHAT_PAGES, MAX_SUGGESTIONS, SUGGESTION_IDS, cleanSuggestionIds } from '../src/data/chatbotSuggestions.js'
+import { bearerToken, getSupabaseUser, supabaseConfig, callUserRpc } from './supabaseAuth.js'
 
 /**
- * Server-side B Connect Smart AI Blood Assistant service.
- * Keeps GEMINI_API_KEY and optional TWILIO_* credentials strictly on the server.
- * Includes input validation, sliding-window rate limiting, and structured JSON output.
+ * Server side of B Connect Assist (POST /api/chatbot),
+ * shared by the Vercel function (api/chatbot.js) and the local dev server
+ * (vite.config.js).
+ *
+ * GEMINI_API_KEY stays on the server. Every Gemini call costs money, so the
+ * endpoint answers only signed-in members, limits each account and each IP,
+ * keeps the prompt and the reply short, and caches common first questions.
  */
 
-const GEMINI_URL =
-  'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent'
+// ---------------------------------------------------------------------------
+// Rate limiting (in memory, per serverless instance)
+// ---------------------------------------------------------------------------
+
+const MAX_RATE_KEYS = 5000
+
+// Each bucket remembers its own window, so evicting idle keys never resets a
+// longer limit (an hourly SMS limit, a daily chat limit) early.
+export function createRateStore(maxKeys = MAX_RATE_KEYS) {
+  const buckets = new Map() // key -> { windowMs, hits: number[] (oldest first) }
+
+  const liveHits = (key, now, windowMs) => (buckets.get(key)?.hits || []).filter((ts) => now - ts < windowMs)
+
+  function makeRoom(now) {
+    for (const [key, bucket] of buckets) {
+      if (!bucket.hits.some((ts) => now - ts < bucket.windowMs)) buckets.delete(key)
+    }
+    // Still full of active keys: drop the least recently used.
+    while (buckets.size >= maxKeys) buckets.delete(buckets.keys().next().value)
+  }
+
+  function save(key, windowMs, hits, now) {
+    buckets.delete(key) // re-insert at the end: Map order doubles as LRU order
+    if (!hits.length) return
+    if (buckets.size >= maxKeys) makeRoom(now)
+    buckets.set(key, { windowMs, hits })
+  }
+
+  // All limits must pass; a refused request is not counted against any of them.
+  function check(limits, now) {
+    const states = limits.map(({ key, windowMs, max }) => {
+      const safeKey = String(key || 'anonymous').slice(0, 160)
+      return { key: safeKey, windowMs, max, hits: liveHits(safeKey, now, windowMs) }
+    })
+    const blocked = states.filter((s) => s.hits.length >= s.max)
+    if (blocked.length) {
+      for (const s of states) save(s.key, s.windowMs, s.hits, now)
+      const waits = blocked.map((s) => s.windowMs - (now - s.hits[s.hits.length - s.max]))
+      return { allowed: false, retryAfterSec: Math.max(1, Math.ceil(Math.max(...waits) / 1000)) }
+    }
+    for (const s of states) save(s.key, s.windowMs, [...s.hits, now], now)
+    return { allowed: true, retryAfterSec: 0 }
+  }
+
+  return { check, clear: () => buckets.clear(), size: () => buckets.size }
+}
+
+// Per-account limits (chat, SMS) and the coarse per-IP limit live apart, so a
+// flood of unauthenticated requests cannot evict the per-account counters.
+const accountLimits = createRateStore()
+const ipLimits = createRateStore()
 
 const RATE_WINDOW_MS = 60_000
 const RATE_MAX_REQUESTS = 20
-const rateBuckets = new Map()
 
-export function checkRateLimit(clientKey, now = Date.now()) {
-  const key = String(clientKey || 'anonymous').slice(0, 120)
-  const hits = (rateBuckets.get(key) || []).filter((ts) => now - ts < RATE_WINDOW_MS)
-  if (hits.length >= RATE_MAX_REQUESTS) {
-    rateBuckets.set(key, hits)
-    return { allowed: false, retryAfterSec: Math.ceil((RATE_WINDOW_MS - (now - hits[0])) / 1000) }
-  }
-  hits.push(now)
-  rateBuckets.set(key, hits)
-  return { allowed: true, retryAfterSec: 0 }
+// windowMs/max can be tightened per caller (e.g. SMS alerts: 3 an hour).
+export function checkRateLimit(clientKey, now = Date.now(), { windowMs = RATE_WINDOW_MS, max = RATE_MAX_REQUESTS } = {}) {
+  return accountLimits.check([{ key: clientKey, windowMs, max }], now)
 }
 
-const DEFAULT_SUGGESTIONS_EN = [
-  'Am I eligible to donate?',
-  'How often can I donate?',
-  'Find nearby donors',
-  'Check my request status',
+// Generous on purpose: Indian mobile carriers put many people behind one
+// shared address (CGNAT), and signed-in members are limited per account below.
+// This only blunts floods of unauthenticated calls before the Supabase check.
+// Questions a member may send to Gemini per India day, counted in the
+// database (migration 14) so the limit holds across server instances.
+const DAILY_AI_QUESTIONS = 60
+
+const IP_LIMIT = { windowMs: 60_000, max: 120 }
+const USER_LIMITS = [
+  { prefix: 'chat-min', windowMs: 60_000, max: 8 },
+  { prefix: 'chat-day', windowMs: 24 * 60 * 60 * 1000, max: 60 },
 ]
 
-const DEFAULT_SUGGESTIONS_TA = [
-  'நான் இரத்த தானம் செய்ய தகுதியானவரா?',
-  'எத்தனை நாட்களுக்கு ஒருமுறை தானம் செய்யலாம்?',
-  'அருகிலுள்ள தானியர்களைக் காண்க',
-  'என் கோரிக்கை நிலையைப் பார்',
-]
+// ---------------------------------------------------------------------------
+// Answer cache: repeated first questions ("How often can I donate?") cost nothing
+// ---------------------------------------------------------------------------
 
-const SYSTEM_PROMPT = `You are "B Connect Smart AI Blood Assistant" for B Connect, a blood donation coordination platform in India (primarily Tamil Nadu & Bangalore).
+const CACHE_MAX = 100
+const CACHE_TTL_MS = 6 * 60 * 60 * 1000
+const answerCache = new Map() // key -> { body, expires }
 
-RESPONSE FORMAT — ALWAYS return valid JSON with this exact schema:
-{
-  "answer": "Clear, empathetic, concise response (2-4 sentences). Use **bold** sparingly for key facts.",
-  "suggestions": ["Suggestion 1", "Suggestion 2", "Suggestion 3"]
+// The page is part of the key: the instruction (and so the answer) names it.
+function cacheKey(language, page, message) {
+  const text = message.normalize('NFC').toLowerCase().replace(/\s+/g, ' ').replace(/[\s?!.,।]+$/u, '').trim()
+  return `${language}:${page || '-'}:${text}`
 }
 
-STRICT SAFETY & ACCURACY RULES:
-1. NEVER guarantee donation eligibility or replace medical screening. Always state that final eligibility is determined by the blood bank / medical officer at donation time.
-2. NEVER invent or fabricate blood bank names, phone numbers, addresses, stock counts, or donor contact details.
-3. NEVER expose private donor phone numbers, emails, or addresses.
-4. For medical emergencies, always remind the user to call **112** (Emergency) or **108** (Ambulance) immediately.
-5. Language:
-   - If the user's preferred language is Tamil ("ta") OR they write in Tamil, reply with BOTH "answer" and "suggestions" in Tamil.
-   - Otherwise, reply in simple, clear English.
-6. "suggestions": Always provide 2 to 4 relevant, context-aware clickable next actions (short, 3-7 words each) that naturally follow the conversation, such as:
-   - "How often can I donate?"
-   - "What is my blood group?"
-   - "Find nearby donors"
-   - "Check my request status"
-   - "Blood donation preparation"
-   - "Contact a blood bank"
-   - "Emergency blood request"
+function cacheGet(key, now) {
+  const entry = answerCache.get(key)
+  if (!entry) return null
+  answerCache.delete(key)
+  if (entry.expires <= now) return null
+  answerCache.set(key, entry)
+  return { answer: entry.body.answer, suggestions: [...entry.body.suggestions] }
+}
 
-APP KNOWLEDGE:
-- B Connect connects patients/requesters directly with opted-in blood donors.
-- Donor search (/find-blood): filter by patient's blood group and city; shows compatible donors without exposing private contact details.
-- Request blood (/request-blood): select up to 3 compatible donors per send, enter hospital, city, units, and deadline.
-- Request tracking (/dashboard & /notifications): real-time status (Waiting/Pending, Accepted, Declined, Closed). Once a donor accepts, both parties can view contact details and chat.
-- Donation eligibility (general educational guidance only): age 18–65, weight ≥45 kg, minimum 56 days (8 weeks) gap for men / 90 days recommended in India between whole blood donations, good general health, no fever/infection, no recent major surgery or tattoo/piercing within 6 months.`
+function cacheSet(key, body, now) {
+  answerCache.delete(key)
+  answerCache.set(key, { body: { answer: body.answer, suggestions: [...body.suggestions] }, expires: now + CACHE_TTL_MS })
+  while (answerCache.size > CACHE_MAX) answerCache.delete(answerCache.keys().next().value)
+}
+
+/** Clears rate limits and the answer cache (tests only). */
+export function resetChatbotState() {
+  accountLimits.clear()
+  ipLimits.clear()
+  answerCache.clear()
+}
+
+// ---------------------------------------------------------------------------
+// Input
+// ---------------------------------------------------------------------------
+
+const MAX_MESSAGE = 800
+const HISTORY_ITEMS = 4
+const HISTORY_ITEM_CHARS = 500
+const HISTORY_TOTAL_CHARS = 2000
 
 export function validateChatPayload(body) {
   if (!body || typeof body !== 'object') {
     return { valid: false, error: 'Invalid request payload.' }
   }
   const message = typeof body.message === 'string' ? body.message.trim() : ''
-  if (!message || message.length > 800) {
-    return { valid: false, error: 'Message must be between 1 and 800 characters.' }
+  if (!message || message.length > MAX_MESSAGE) {
+    return { valid: false, error: `Message must be between 1 and ${MAX_MESSAGE} characters.` }
   }
   const language = body.language === 'ta' ? 'ta' : 'en'
-  const rawHistory = Array.isArray(body.history) ? body.history.slice(-8) : []
-  const history = rawHistory
-    .filter((item) => item && (item.role === 'user' || item.role === 'bot') && typeof item.text === 'string')
-    .map((item) => ({ role: item.role, text: item.text.slice(0, 800) }))
+  // Only a known page name; anything else is ignored, never echoed to the model.
+  const page = CHAT_PAGES.includes(body.page) ? body.page : null
 
-  return { valid: true, message, language, history }
-}
-
-function parseGeminiJson(raw, language) {
-  const fallbackSuggestions = language === 'ta' ? DEFAULT_SUGGESTIONS_TA : DEFAULT_SUGGESTIONS_EN
-  try {
-    const match = String(raw || '').match(/\{[\s\S]*\}/)
-    if (match) {
-      const parsed = JSON.parse(match[0])
-      const answer = typeof parsed.answer === 'string' && parsed.answer.trim() ? parsed.answer.trim() : ''
-      const suggestions = Array.isArray(parsed.suggestions)
-        ? parsed.suggestions.filter((s) => typeof s === 'string' && s.trim()).slice(0, 4)
-        : []
-      if (answer) {
-        return {
-          answer,
-          suggestions: suggestions.length >= 2 ? suggestions : fallbackSuggestions.slice(0, 3),
-        }
-      }
-    }
-  } catch {
-    // Fall through to plain text fallback
-  }
-  return {
-    answer: String(raw || '').trim() || (language === 'ta'
-      ? 'மன்னிக்கவும், இப்போது பதிலளிக்க முடியவில்லை. மீண்டும் முயற்சிக்கவும்.'
-      : 'Sorry, I could not generate a response right now. Please try again.'),
-    suggestions: fallbackSuggestions.slice(0, 3),
-  }
-}
-
-export async function generateChatReply({ message, language, history }, env = process.env) {
-  const apiKey = env.GEMINI_API_KEY || env.VITE_GEMINI_API_KEY || ''
-  if (!apiKey || apiKey === 'your-gemini-api-key-here') {
-    return {
-      status: 200,
-      body: {
-        answer: language === 'ta'
-          ? 'AI உதவியாளர் தற்போது ஆஃப்லைனில் உள்ளது. அடிப்படை வழிகாட்டுதலுக்கு கீழே உள்ள விருப்பங்களைப் பயன்படுத்தவும்.'
-          : 'The AI assistant is currently running in offline guide mode. Use the quick actions below for guided screening, app help, emergency requests, and nearby blood banks.',
-        suggestions: language === 'ta' ? DEFAULT_SUGGESTIONS_TA : DEFAULT_SUGGESTIONS_EN,
-        offline: true,
-      },
-    }
+  // Keep the newest turns only, within a fixed character budget.
+  const usable = (Array.isArray(body.history) ? body.history : [])
+    .filter((item) => item && (item.role === 'user' || item.role === 'bot') && typeof item.text === 'string' && item.text.trim())
+    .slice(-HISTORY_ITEMS)
+    .map((item) => ({ role: item.role, text: item.text.trim().slice(0, HISTORY_ITEM_CHARS) }))
+  const history = []
+  let total = 0
+  for (let i = usable.length - 1; i >= 0; i -= 1) {
+    if (total + usable[i].text.length > HISTORY_TOTAL_CHARS) break
+    total += usable[i].text.length
+    history.unshift(usable[i])
   }
 
-  const contents = [
-    { role: 'user', parts: [{ text: `${SYSTEM_PROMPT}\n\nCurrent UI language: ${language === 'ta' ? 'Tamil (ta)' : 'English (en)'}` }] },
-    {
-      role: 'model',
-      parts: [{
-        text: JSON.stringify({
-          answer: 'Understood. I will respond strictly in the JSON format with safe, accurate guidance.',
-          suggestions: DEFAULT_SUGGESTIONS_EN.slice(0, 3),
-        }),
-      }],
-    },
-    ...history.map((m) => ({
-      role: m.role === 'user' ? 'user' : 'model',
-      parts: [{ text: m.text }],
-    })),
-    { role: 'user', parts: [{ text: message }] },
-  ]
-
-  try {
-    const res = await fetch(`${GEMINI_URL}?key=${encodeURIComponent(apiKey)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents,
-        generationConfig: {
-          temperature: 0.5,
-          maxOutputTokens: 1024,
-        },
-      }),
-    })
-
-    if (!res.ok) {
-      return {
-        status: 502,
-        body: {
-          error: 'AI service temporarily unavailable.',
-          answer: language === 'ta'
-            ? 'AI சேவையுடன் இணைக்க முடியவில்லை. சற்று நேரத்தில் மீண்டும் முயற்சிக்கவும்.'
-            : 'Could not reach the AI service right now. Please try again or use a quick action below.',
-          suggestions: language === 'ta' ? DEFAULT_SUGGESTIONS_TA : DEFAULT_SUGGESTIONS_EN,
-        },
-      }
-    }
-
-    const data = await res.json()
-    const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text ?? ''
-    return { status: 200, body: parseGeminiJson(raw, language) }
-  } catch {
-    return {
-      status: 502,
-      body: {
-        error: 'Network error reaching AI service.',
-        answer: language === 'ta'
-          ? 'இணைய இணைப்பில் சிக்கல் உள்ளது. மீண்டும் முயற்சிக்கவும்.'
-          : 'Network error reaching the AI service. Please try again.',
-        suggestions: language === 'ta' ? DEFAULT_SUGGESTIONS_TA : DEFAULT_SUGGESTIONS_EN,
-      },
-    }
-  }
+  return { valid: true, message, language, history, page }
 }
 
 /**
- * Optional server-side Twilio SMS dispatcher.
- * Only sends if TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and TWILIO_PHONE_NUMBER
- * are configured on the server. Never exposes credentials to the browser.
+ * Gemini contents: must start with a user turn and alternate user/model, with
+ * the new question last. Leading model turns are dropped and consecutive
+ * turns from the same side are merged.
  */
-export async function sendTwilioAlert({ to, message }, env = process.env) {
-  const sid = env.TWILIO_ACCOUNT_SID
-  const token = env.TWILIO_AUTH_TOKEN
-  const from = env.TWILIO_PHONE_NUMBER
-  if (!sid || !token || !from || !to || !message) {
-    return { sent: false, reason: 'twilio_not_configured' }
+export function buildContents(history, message) {
+  const turns = [
+    ...history.map((item) => ({ role: item.role === 'bot' ? 'model' : 'user', text: item.text })),
+    { role: 'user', text: message },
+  ]
+  while (turns[0].role !== 'user') turns.shift()
+  const merged = []
+  for (const turn of turns) {
+    const last = merged[merged.length - 1]
+    if (last && last.role === turn.role) last.text += `\n\n${turn.text}`
+    else merged.push({ ...turn })
+  }
+  return merged.map((turn) => ({ role: turn.role, parts: [{ text: turn.text }] }))
+}
+
+// ---------------------------------------------------------------------------
+// Gemini
+// ---------------------------------------------------------------------------
+
+const DEFAULT_MODEL = 'gemini-3.8-flash'
+const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models'
+const GEMINI_TIMEOUT_MS = 10_000
+const MAX_ANSWER_CHARS = 2000
+
+const DEFAULT_SUGGESTION_IDS = ['eligibility', 'find_donors']
+const OFFLINE_SUGGESTION_IDS = ['eligibility', 'blood_banks']
+
+const TEXT = {
+  en: {
+    offline: 'I can’t answer typed questions just now. The options in this chat still work: checking if you can donate, finding blood banks, and getting around B Connect.',
+    sorry: 'Sorry, I couldn’t answer that just now. Please try again, or pick one of the options.',
+    language: 'Answer in simple English. If the user writes in Tamil, answer in Tamil.',
+  },
+  ta: {
+    offline: 'இப்போது தட்டச்சு செய்த கேள்விகளுக்கு என்னால் பதில் சொல்ல முடியாது. இந்த அரட்டையில் உள்ள விருப்பங்கள் வேலை செய்யும்.',
+    sorry: 'மன்னிக்கவும், இப்போது பதில் சொல்ல முடியவில்லை. மீண்டும் முயற்சிக்கவும் அல்லது ஒரு விருப்பத்தைத் தேர்ந்தெடுக்கவும்.',
+    language: 'Answer in Tamil.',
+  },
+}
+
+// Short on purpose: the system instruction is sent (and billed) with every question.
+const PAGE_NAMES = {
+  home: 'home', find_blood: 'Find blood', request_blood: 'Request blood', dashboard: 'Dashboard',
+  profile: 'Profile', messages: 'Messages', notifications: 'Notifications', settings: 'Settings',
+  complete_profile: 'Complete your profile',
+}
+
+export function systemInstruction(language, page = null) {
+  return [
+    'You are B Connect Assist, the helper inside B Connect, a blood donation app for India. Members find compatible donors by blood group and city (Find blood), send a request directly to up to 3 donors (Request blood) and follow replies in Dashboard and Notifications. Contact details and chat open only after a donor accepts. The donation itself happens at a licensed blood bank or hospital.',
+    'Rules:',
+    '- Give general information only. Never promise that someone can donate; the blood bank doctor decides at screening.',
+    '- Usual guidance in India: age 18 to 65, weight at least 45 kg, haemoglobin at least 12.5 g/dL, gap between whole-blood donations 3 months (men) or 4 months (women), feeling well on the day.',
+    '- Never invent blood banks, hospitals, phone numbers, stock levels or donor details. Never reveal or ask for anyone\'s personal data.',
+    '- In an emergency, tell the user to call 112 (or 108 for an ambulance) first.',
+    '- Style: write like a kind person, in 2 to 4 short sentences and plain words. No headings, and no lists unless the user needs steps. At most one bold phrase. Do not start with "Certainly", "Of course" or "Great question".',
+    `- ${TEXT[language].language}`,
+    `- "suggestions": up to ${MAX_SUGGESTIONS} useful next steps, only from: ${SUGGESTION_IDS.join(', ')}.`,
+    ...(PAGE_NAMES[page] ? [`The user is on the ${PAGE_NAMES[page]} page.`] : []),
+  ].join('\n')
+}
+
+const RESPONSE_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    answer: { type: 'STRING' },
+    suggestions: { type: 'ARRAY', items: { type: 'STRING', enum: SUGGESTION_IDS } },
+  },
+  required: ['answer'],
+}
+
+function geminiModel(env) {
+  const name = String(env.GEMINI_MODEL || '').trim()
+  return /^[a-z0-9][a-z0-9.-]{0,63}$/i.test(name) ? name : DEFAULT_MODEL
+}
+
+/** The parsed {answer, suggestions} from a Gemini response, or null if unusable. */
+export function parseGeminiReply(data) {
+  const text = (data?.candidates?.[0]?.content?.parts || [])
+    .map((part) => (typeof part?.text === 'string' ? part.text : ''))
+    .join('')
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/, '')
+  if (!text) return null
+  let parsed
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    return null
+  }
+  const answer = typeof parsed?.answer === 'string' ? parsed.answer.trim() : ''
+  if (!answer) return null
+  return { answer: answer.slice(0, MAX_ANSWER_CHARS), suggestions: cleanSuggestionIds(parsed.suggestions) }
+}
+
+function hasGeminiKey(env) {
+  const key = env.GEMINI_API_KEY || ''
+  return Boolean(key) && key !== 'your-gemini-api-key-here'
+}
+
+export async function generateChatReply({ message, language, history = [], page = null }, env = process.env, fetchImpl = fetch, now = Date.now(), { consumeQuota } = {}) {
+  const lang = language === 'ta' ? 'ta' : 'en'
+  if (!hasGeminiKey(env)) {
+    return { status: 200, body: { answer: TEXT[lang].offline, suggestions: [...OFFLINE_SUGGESTION_IDS], offline: true } }
   }
 
-  const auth = Buffer.from(`${sid}:${token}`).toString('base64')
-  const params = new URLSearchParams({
-    To: String(to).trim(),
-    From: String(from).trim(),
-    Body: String(message).slice(0, 320),
-  })
+  const key = history.length === 0 ? cacheKey(lang, page, message) : ''
+  const cached = key ? cacheGet(key, now) : null
+  if (cached) return { status: 200, body: cached }
 
-  const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(sid)}/Messages.json`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Basic ${auth}`,
-      'Content-Type': 'application/x-www-form-urlencoded',
-    },
-    body: params.toString(),
-  })
-
-  if (!res.ok) {
-    return { sent: false, reason: `twilio_http_${res.status}` }
+  if (consumeQuota) {
+    let allowed
+    try {
+      allowed = await consumeQuota()
+    } catch (error) {
+      console.warn(`AI quota check failed: ${String(error?.message || error).slice(0, 80)}`)
+      return { status: 503, body: { error: 'The assistant could not answer right now. Please try again.' } }
+    }
+    if (allowed !== true) {
+      return { status: 429, body: { error: 'You have reached today\'s question limit. Please try again tomorrow.' } }
+    }
   }
-  const data = await res.json()
-  return { sent: true, sid: data.sid }
+
+  let data
+  try {
+    const res = await fetchImpl(`${GEMINI_BASE}/${geminiModel(env)}:generateContent`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemInstruction(lang, page) }] },
+        contents: buildContents(history, message),
+        generationConfig: {
+          temperature: 0.3,
+          maxOutputTokens: 300,
+          responseMimeType: 'application/json',
+          responseSchema: RESPONSE_SCHEMA,
+        },
+      }),
+      signal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
+    })
+    if (!res.ok) {
+      console.warn(`Gemini request failed with HTTP ${res.status}`)
+      return { status: 502, body: { error: 'The assistant could not answer right now. Please try again.' } }
+    }
+    data = await res.json()
+  } catch {
+    return { status: 502, body: { error: 'The assistant could not answer right now. Please try again.' } }
+  }
+
+  const reply = parseGeminiReply(data)
+  // Never show raw or half-finished model output; never cache a non-answer.
+  if (!reply) {
+    // The reason only, never the model text.
+    console.warn(`Gemini reply unusable (finishReason: ${String(data?.candidates?.[0]?.finishReason || 'none').slice(0, 40)})`)
+  }
+  if (!reply) return { status: 200, body: { answer: TEXT[lang].sorry, suggestions: [...DEFAULT_SUGGESTION_IDS] } }
+  if (key) cacheSet(key, reply, now)
+  return { status: 200, body: reply }
+}
+
+// ---------------------------------------------------------------------------
+// Endpoint
+// ---------------------------------------------------------------------------
+
+const respond = (status, body, headers = {}) => ({ status, body, headers })
+const AUTH_REQUIRED = { error: 'Authentication required.' }
+const UNAVAILABLE = { error: 'The assistant is not available right now. Please try again later.' }
+
+function tooMany(limit) {
+  const sec = limit.retryAfterSec
+  const wait = sec <= 120 ? `${sec} seconds` : `${Math.ceil(sec / 60)} minutes`
+  return respond(429, { error: `Too many questions. Please try again in ${wait}.` }, { 'Retry-After': String(sec) })
+}
+
+/**
+ * POST /api/chatbot. Order matters for cost: the cheap per-IP limit runs
+ * before the Supabase session check, and the per-account limits before Gemini.
+ */
+export async function handleChat({ authorization, body, ip }, env = process.env, fetchImpl = fetch, now = Date.now()) {
+  const ipLimit = ipLimits.check([{ key: `ip:${ip || 'unknown'}`, ...IP_LIMIT }], now)
+  if (!ipLimit.allowed) return tooMany(ipLimit)
+
+  if (!bearerToken(authorization)) return respond(401, AUTH_REQUIRED)
+  if (!supabaseConfig(env)) return respond(503, UNAVAILABLE)
+  let user
+  try {
+    user = await getSupabaseUser(authorization, env, fetchImpl)
+  } catch {
+    return respond(503, UNAVAILABLE)
+  }
+  if (!user) return respond(401, AUTH_REQUIRED)
+
+  const input = validateChatPayload(body)
+  if (!input.valid) return respond(400, { error: input.error })
+
+  const userLimit = accountLimits.check(USER_LIMITS.map(({ prefix, windowMs, max }) => ({ key: `${prefix}:${user.id}`, windowMs, max })), now)
+  if (!userLimit.allowed) return tooMany(userLimit)
+
+  const result = await generateChatReply(input, env, fetchImpl, now, {
+    consumeQuota: () => callUserRpc('consume_ai_quota', { p_daily_limit: DAILY_AI_QUESTIONS }, authorization, env, fetchImpl),
+  })
+  return respond(result.status, result.body)
 }

@@ -1,4 +1,4 @@
-import { useContext, useState } from 'react'
+import { useContext, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { AuthContext } from '../lib/auth'
 import { useT } from '../lib/i18n.js'
@@ -20,12 +20,15 @@ export default function HomePage() {
   const [bloodGroup, setBloodGroup] = useState('')
   const [city, setCity] = useState(locationInfo?.city || '')
   const [error, setError] = useState('')
+  const groupRef = useRef(null)
   const signedIn = Boolean(user || profile)
 
   const search = (event) => {
     event.preventDefault()
     if (!bloodGroup) {
       setError('Choose the patient’s blood group.')
+      // Take the user to the choice that is missing, not just show a message.
+      groupRef.current?.querySelector('[role="radio"]')?.focus()
       return
     }
     const params = new URLSearchParams({ group: bloodGroup })
@@ -51,7 +54,7 @@ export default function HomePage() {
         <form onSubmit={search} noValidate className="mt-6 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-card sm:p-6">
           <fieldset>
             <legend className="text-sm font-semibold text-slate-900">{t("Patient's blood group")}</legend>
-            <div className="mt-2 grid grid-cols-4 gap-2 sm:grid-cols-8" role="radiogroup" aria-label={t("Patient's blood group")}>
+            <div ref={groupRef} className="mt-2 grid grid-cols-4 gap-2 sm:grid-cols-8" role="radiogroup" aria-label={t("Patient's blood group")} aria-required="true" aria-invalid={Boolean(error)} aria-describedby={error ? 'home-group-error' : undefined}>
               {BLOOD_GROUPS.map((group) => {
                 const selected = bloodGroup === group
                 return (
@@ -93,9 +96,9 @@ export default function HomePage() {
               <Search size={18} aria-hidden="true" /> {t('Find donors')}
             </button>
           </div>
-          {error ? <p role="alert" className="mt-2 text-sm font-medium text-red-700">{t(error)}</p> : null}
+          {error ? <p id="home-group-error" role="alert" className="mt-2 text-sm font-medium text-red-700">{t(error)}</p> : null}
           {!locationInfo?.city ? (
-            <button type="button" onClick={openLocationModal} className="mt-3 text-sm font-medium text-red-700 underline-offset-4 hover:underline">
+            <button type="button" onClick={openLocationModal} className="mt-1 inline-flex min-h-[44px] items-center text-sm font-medium text-red-700 underline-offset-4 hover:underline">
               {t('Use my current city')}
             </button>
           ) : null}

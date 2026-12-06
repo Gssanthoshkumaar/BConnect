@@ -1,6 +1,7 @@
 import { lazy, Suspense, useContext } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import PageShell from './PageShell'
+import Preloader from './Preloader'
 import ProtectedRoute from './ProtectedRoute'
 import { EnglishOnly } from './LanguageProvider'
 import { useT } from '../lib/i18n.js'
@@ -24,7 +25,14 @@ const CompleteProfilePage = lazy(() => import('../pages/CompleteProfilePage'))
 const LegalPage = lazy(() => import('../pages/LegalPage'))
 const NotFoundPage = lazy(() => import('../pages/NotFoundPage'))
 
-const shell = (page) => <PageShell>{page}</PageShell>
+// While a page's code downloads, the header, navigation and footer stay on
+// screen and the loading bars float over the page area (owner's request).
+function PageLoading() {
+  const t = useT()
+  return <Preloader label={t('Loading B Connect…')} />
+}
+const withPageLoading = (page) => <Suspense fallback={<PageLoading />}>{page}</Suspense>
+const shell = (page) => <PageShell>{withPageLoading(page)}</PageShell>
 
 // The home page is open to everyone, but a signed-in account that has not
 // completed its profile goes to the form first, as every signed-in page does.
@@ -37,12 +45,12 @@ function CompleteProfileFirst({ children }) {
   }
   return children
 }
-const signedIn = (page) => <ProtectedRoute><PageShell>{page}</PageShell></ProtectedRoute>
+const signedIn = (page) => <ProtectedRoute><PageShell>{withPageLoading(page)}</PageShell></ProtectedRoute>
 
 export default function AppRoutes() {
   const t = useT()
   return (
-    <Suspense fallback={<div className="grid min-h-screen place-items-center bg-slate-50 text-sm font-semibold text-slate-600" role="status">{t('Loading B Connect…')}</div>}>
+    <Suspense fallback={<Preloader label={t('Loading B Connect…')} />}>
       <Routes>
         <Route path="/" element={<CompleteProfileFirst>{shell(<HomePage />)}</CompleteProfileFirst>} />
         <Route path="/login" element={<EnglishOnly><LoginPage /></EnglishOnly>} />

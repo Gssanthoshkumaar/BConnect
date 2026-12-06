@@ -58,13 +58,13 @@ export default function SettingsPage() {
           ) : permission === 'denied' ? (
             <span className="text-sm text-slate-600">{t('Blocked in browser settings')}</span>
           ) : (
-            <button type="button" onClick={enableBrowserAlerts} className="rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700">{t('Turn on')}</button>
+            <button type="button" onClick={enableBrowserAlerts} className="min-h-[44px] rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700">{t('Turn on')}</button>
           )}
         </Row>
         <Row icon={MapPin} title={t('Your city')} text={locationInfo?.city ? t('{city} — stored only on this device.', { city: locationInfo.city }) : t('Not set. Used to show nearby donors first.')}>
           <div className="flex gap-2">
-            <button type="button" onClick={openLocationModal} className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50">{locationInfo?.city ? t('Change') : t('Set city')}</button>
-            {locationInfo?.city ? <button type="button" onClick={disableLocation} className="rounded-lg px-3 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50">{t('Forget')}</button> : null}
+            <button type="button" onClick={openLocationModal} className="min-h-[44px] rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50">{locationInfo?.city ? t('Change') : t('Set city')}</button>
+            {locationInfo?.city ? <button type="button" onClick={disableLocation} className="min-h-[44px] rounded-lg px-3 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50">{t('Forget')}</button> : null}
           </div>
         </Row>
         <Row icon={Languages} title={t('Language')} text={t('Choose the language of the app. Saved on this device.')}>
@@ -75,7 +75,7 @@ export default function SettingsPage() {
             type="button"
             disabled={loggingOut}
             onClick={() => { setLoggingOut(true); signOut().catch(() => { setLoggingOut(false); setMessage('Signing out failed. Check your connection.') }) }}
-            className="rounded-lg border border-red-200 px-4 py-2.5 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60"
+            className="min-h-[44px] rounded-lg border border-red-200 px-4 py-2.5 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60"
           >
             {loggingOut ? t('Logging out…') : t('Log out')}
           </button>

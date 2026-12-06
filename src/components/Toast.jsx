@@ -25,7 +25,7 @@ export default function Toast({ message, type = 'info', onDismiss }) {
             type="button"
             onClick={onDismiss}
             aria-label={t('Dismiss message')}
-            className="-m-1 rounded-lg p-1 text-base font-semibold leading-none opacity-70 transition hover:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
+            className="-my-2.5 -mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-lg font-semibold leading-none opacity-70 transition hover:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
           >
             ×
           </button>

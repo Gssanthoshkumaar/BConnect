@@ -1,5 +1,5 @@
 // Proves supabase/supabase_all_in_one.sql builds exactly the database that the
-// six files in supabase/migrations/ build, and that it is safe to re-run.
+// files in supabase/migrations/ build, and that it is safe to re-run.
 //
 //   A = empty Postgres + every migration in order
 //   B = empty Postgres + supabase_all_in_one.sql
@@ -113,7 +113,7 @@ const snapB = await snapshot(b)
 compare('single file builds the same database as the migrations', snapA, snapB)
 
 // The file's own summary
-const expected = { tables: 17, rls_enabled: 17, policies: 39, functions: 28, triggers: 8, realtime_notifications: true, anon_table_grants: 0, unexpected_policies: 'none' }
+const expected = { tables: 18, rls_enabled: 18, policies: 40, functions: 31, triggers: 9, realtime_notifications: true, anon_table_grants: 0, unexpected_policies: 'none' }
 const got = Object.fromEntries(Object.entries(summary || {}).map(([k, v]) => [k, typeof v === 'bigint' ? Number(v) : v]))
 const mismatched = Object.entries(expected).filter(([k, v]) => got[k] !== v)
 mismatched.length ? fail('summary query reports the expected counts', JSON.stringify(got)) : ok(`summary query: ${JSON.stringify(got)}`)

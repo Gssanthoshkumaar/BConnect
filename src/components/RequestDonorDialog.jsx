@@ -10,6 +10,8 @@ import { BLOOD_GROUPS, friendlyError, todayInIndia } from '../lib/utils.js'
 import { CITIES_AND_HOSPITALS } from '../data/hospitals.js'
 
 const OTHER = 'Other'
+// The database accepts a city of 2 to 80 characters.
+const CITY_LIMIT = 80
 const CITY_NAMES = Object.keys(CITIES_AND_HOSPITALS).sort()
 const MAX_AHEAD_MS = 30 * 86400000
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
@@ -29,13 +31,18 @@ export default function RequestDonorDialog({ open, onClose, donors = [], initial
 }
 
 function startingForm(bloodGroup, city) {
-  // Donor and profile cities are free text; preselect only a city we list hospitals for.
-  const knownCity = CITY_NAMES.find((name) => name.toLowerCase() === String(city || '').trim().toLowerCase()) || ''
+  // Donor and profile cities are free text. A city we list hospitals for is
+  // preselected; any other city in India goes into the "Other city" field so
+  // it is never silently dropped.
+  const typed = String(city || '').trim()
+  const knownCity = CITY_NAMES.find((name) => name.toLowerCase() === typed.toLowerCase()) || ''
+  const otherCity = !knownCity && typed.length > 0
   return {
     blood_group: BLOOD_GROUPS.includes(bloodGroup) ? bloodGroup : '',
     units: '1',
-    city: knownCity,
-    hospital_name: '',
+    city: otherCity ? OTHER : knownCity,
+    custom_city: otherCity ? typed.slice(0, CITY_LIMIT) : '',
+    hospital_name: otherCity ? OTHER : '',
     custom_hospital_name: '',
     required_date: '',
     required_time_hour: '12',
@@ -49,15 +56,17 @@ function validate(form, now = Date.now()) {
   const errors = {}
   const units = Number(form.units)
   const hospital = (form.hospital_name === OTHER ? form.custom_hospital_name : form.hospital_name).trim()
+  const city = (form.city === OTHER ? form.custom_city : form.city).trim()
   if (!BLOOD_GROUPS.includes(form.blood_group)) errors.blood_group = 'Choose the blood group needed.'
   if (!Number.isInteger(units) || units < 1 || units > 10) errors.units = 'Choose 1 to 10 units.'
   if (!form.city) errors.city = 'Choose the city of the hospital.'
+  else if (city.length < 2 || city.length > CITY_LIMIT) errors.city = 'Enter the city of the hospital (2 to 80 characters).'
   if (hospital.length < 2 || hospital.length > 160) errors.hospital_name = 'Enter the hospital or blood bank where the donation will happen'
   const neededBy = buildRequiredAt(form)
   if (!form.required_date) errors.required_date = 'Choose the date.'
   else if (!neededBy || new Date(neededBy).getTime() <= now || new Date(neededBy).getTime() > now + MAX_AHEAD_MS) errors.required_date = 'Choose a time in the next 30 days'
   if (form.message.length > NOTE_LIMIT) errors.message = 'Keep the message under 500 characters'
-  return { errors, hospital, neededBy }
+  return { errors, hospital, city, neededBy }
 }
 
 function DialogPanel({ onClose, donors, initialBloodGroup, initialCity, onSent }) {
@@ -121,22 +130,27 @@ function DialogPanel({ onClose, donors, initialBloodGroup, initialCity, onSent }
 
   const handleChange = (event) => {
     const { name, value } = event.target
-    setErrors((current) => ({ ...current, [name === 'custom_hospital_name' ? 'hospital_name' : name]: undefined }))
-    if (name === 'city') setForm((current) => ({ ...current, city: value, hospital_name: '', custom_hospital_name: '' }))
+    const field = name === 'custom_hospital_name' ? 'hospital_name' : name === 'custom_city' ? 'city' : name
+    setErrors((current) => ({ ...current, [field]: undefined }))
+    // A city outside the list has no hospitals to pick from, so the hospital
+    // is typed too.
+    if (name === 'city') setForm((current) => ({ ...current, city: value, hospital_name: value === OTHER ? OTHER : '', custom_hospital_name: '' }))
     else setForm((current) => ({ ...current, [name]: value }))
   }
 
   const handleSubmit = async (event) => {
     event.preventDefault()
     if (sending) return
-    const { errors: found, hospital, neededBy } = validate(form)
+    const { errors: found, hospital, city, neededBy } = validate(form)
     const invalid = Object.keys(found)
     if (invalid.length) {
       setErrors(found)
       setSummary(invalid.length > 1
         ? { text: 'Please fix the {count} highlighted fields.', vars: { count: invalid.length } }
         : { text: 'Please fix the highlighted field: {error}', vars: { error: found[invalid[0]] } })
-      const target = invalid[0] === 'hospital_name' && form.hospital_name === OTHER ? 'custom_hospital_name' : invalid[0]
+      const target = invalid[0] === 'hospital_name' && form.hospital_name === OTHER ? 'custom_hospital_name'
+        : invalid[0] === 'city' && form.city === OTHER ? 'custom_city'
+          : invalid[0]
       event.currentTarget.elements.namedItem(target)?.focus?.()
       return
     }
@@ -154,7 +168,7 @@ function DialogPanel({ onClose, donors, initialBloodGroup, initialCity, onSent }
           bloodGroup: form.blood_group,
           units: Number(form.units),
           hospitalName: hospital,
-          city: form.city,
+          city,
           neededBy,
           message: form.message.trim(),
           idempotencyKey: keysRef.current[donor.id],
@@ -240,21 +254,30 @@ function DialogPanel({ onClose, donors, initialBloodGroup, initialCity, onSent }
 
               <div className="space-y-1.5">
                 <label htmlFor={`${id}-city`} className={labelClass}>{t('City')}</label>
-                <select id={`${id}-city`} name="city" value={form.city} onChange={handleChange} required aria-invalid={Boolean(errors.city)} aria-describedby={describedBy('city')} className={inputClass}>
+                <select id={`${id}-city`} name="city" value={form.city} onChange={handleChange} required aria-invalid={Boolean(errors.city) && form.city !== OTHER} aria-describedby={form.city !== OTHER ? describedBy('city') : undefined} className={inputClass}>
                   <option value="">{t('Select the city')}</option>
                   {CITY_NAMES.map((city) => <option key={city} value={city}>{city}</option>)}
+                  <option value={OTHER}>{t('Other city / type manually')}</option>
                 </select>
-                {fieldError('city')}
+                {form.city !== OTHER ? fieldError('city') : null}
               </div>
-              <div className="space-y-1.5">
-                <label htmlFor={`${id}-hospital_name`} className={labelClass}>{t('Hospital / blood bank')}</label>
-                <select id={`${id}-hospital_name`} name="hospital_name" value={form.hospital_name} onChange={handleChange} disabled={!form.city} required aria-invalid={Boolean(errors.hospital_name) && form.hospital_name !== OTHER} aria-describedby={form.hospital_name !== OTHER ? describedBy('hospital_name') : undefined} className={inputClass}>
-                  <option value="">{form.city ? t('Select a hospital or blood bank') : t('Choose a city first')}</option>
-                  {hospitals.map((hospital) => <option key={hospital} value={hospital}>{hospital}</option>)}
-                  <option value={OTHER}>{t('Other / type manually')}</option>
-                </select>
-                {form.hospital_name !== OTHER ? fieldError('hospital_name') : null}
-              </div>
+              {form.city === OTHER ? (
+                <div className="space-y-1.5">
+                  <label htmlFor={`${id}-custom_city`} className={labelClass}>{t('City name')}</label>
+                  <input id={`${id}-custom_city`} name="custom_city" value={form.custom_city} onChange={handleChange} maxLength={CITY_LIMIT} autoComplete="address-level2" required aria-invalid={Boolean(errors.city)} aria-describedby={describedBy('city')} className={inputClass} />
+                  {fieldError('city')}
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  <label htmlFor={`${id}-hospital_name`} className={labelClass}>{t('Hospital / blood bank')}</label>
+                  <select id={`${id}-hospital_name`} name="hospital_name" value={form.hospital_name} onChange={handleChange} disabled={!form.city} required aria-invalid={Boolean(errors.hospital_name) && form.hospital_name !== OTHER} aria-describedby={form.hospital_name !== OTHER ? describedBy('hospital_name') : undefined} className={inputClass}>
+                    <option value="">{form.city ? t('Select a hospital or blood bank') : t('Choose a city first')}</option>
+                    {hospitals.map((hospital) => <option key={hospital} value={hospital}>{hospital}</option>)}
+                    <option value={OTHER}>{t('Other / type manually')}</option>
+                  </select>
+                  {form.hospital_name !== OTHER ? fieldError('hospital_name') : null}
+                </div>
+              )}
               {form.hospital_name === OTHER ? (
                 <div className="space-y-1.5 sm:col-span-2">
                   <label htmlFor={`${id}-custom_hospital_name`} className={labelClass}>{t('Hospital or blood bank name')}</label>

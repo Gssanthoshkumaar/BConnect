@@ -11,6 +11,8 @@ const DIRECTORY_PAGE = 1000
 const DIRECTORY_MAX = 10000
 const ALERT_MS = 6000
 export const idleResource = { loading: false, error: '' }
+// Longest the loading screen waits for the profile at start-up (owner: 3 s).
+export const STARTUP_WAIT_MS = 3000
 
 // The session is signed in with a password only, but the account has an
 // authenticator app set up: the code must be entered before anything loads.
@@ -54,6 +56,9 @@ export function useAppData() {
   const [notifications, setNotifications] = useState([])
   const [dataStatus, setDataStatus] = useState({ donors: idleResource, requests: idleResource, notifications: idleResource })
   const [initializing, setInitializing] = useState(true)
+  // True once the session (kept on the device) is known: the site can be shown.
+  // `initializing` stays true a little longer, while the profile loads.
+  const [authReady, setAuthReady] = useState(false)
   const [realtimeAlert, setRealtimeAlert] = useState(null)
   const [realtimeStatus, setRealtimeStatus] = useState('idle')
   // True while a signed-in account with two-step verification still needs
@@ -227,12 +232,14 @@ export function useAppData() {
       loadedUserRef.current = null
       setMfaPending(false)
       setSession(null)
+      setAuthReady(true)
       return
     }
     const pending = await needsSecondStep()
     if (!isCurrentUser(userId)) return
     setMfaPending(pending)
     setSession(nextSession)
+    setAuthReady(true)
     if (pending) {
       loadedUserRef.current = null
       return
@@ -250,12 +257,23 @@ export function useAppData() {
       try {
         if (isSupabaseConfigured) {
           const { data } = await supabase.auth.getSession()
-          if (!cancelled) await applySession(data?.session ?? null)
+          // The session is read on the device and set straight away; only the
+          // profile waits on the network. When Supabase is slow, open the app
+          // after STARTUP_WAIT_MS anyway and let the profile arrive afterwards
+          // instead of holding everyone on the loading screen.
+          if (!cancelled) {
+            const loading = applySession(data?.session ?? null)
+              .catch((error) => console.warn('Auth initialisation failed:', error))
+            await Promise.race([loading, new Promise((resolve) => setTimeout(resolve, STARTUP_WAIT_MS))])
+          }
         }
       } catch (error) {
         console.warn('Auth initialisation failed:', error)
       } finally {
-        if (!cancelled) setInitializing(false)
+        if (!cancelled) {
+          setAuthReady(true)
+          setInitializing(false)
+        }
       }
     }
     initialise()
@@ -291,14 +309,14 @@ export function useAppData() {
           const newNote = payload.new
           setNotifications((current) => (current.some((n) => n.id === newNote.id) ? current : [newNote, ...current]))
           // An alert about a request usually means its status changed.
-          if (newNote.donation_request_id || newNote.request_id) loadRequests(userId)
+          if (newNote.donation_request_id) loadRequests(userId)
           setRealtimeAlert(newNote)
           window.clearTimeout(alertTimerRef.current)
           alertTimerRef.current = window.setTimeout(() => setRealtimeAlert(null), ALERT_MS)
 
           if ('Notification' in window && Notification.permission === 'granted') {
             try {
-              new Notification(newNote.title, { body: newNote.body, icon: '/b-connect-logo-192.png' })
+              new Notification(newNote.title, { body: newNote.body, icon: '/bc-mark-192.png' })
             } catch {
               // Some mobile browsers only allow notifications from a service worker.
             }
@@ -356,12 +374,34 @@ export function useAppData() {
 
   const refreshRequests = useCallback(() => loadRequests(activeUserRef.current), [loadRequests])
 
+  // Pages save the profile and then call this after an await. If the user
+  // signed out (or another account signed in) meanwhile, the old profile must
+  // not come back, so only the signed-in user's own profile is accepted.
+  // Preview mode has no session, so there is nothing to compare against.
+  const setOwnProfile = useCallback((next) => {
+    if (!isSupabaseConfigured) {
+      setProfile(next)
+      return
+    }
+    const userId = activeUserRef.current
+    const isOwn = (value) => !value || value.id === userId
+    if (typeof next === 'function') {
+      setProfile((current) => {
+        const value = next(current)
+        return isOwn(value) ? value : current
+      })
+    } else if (isOwn(next)) {
+      setProfile(next)
+    }
+  }, [])
+
   return {
     initializing,
+    authReady,
     mfaPending,
     session,
     profile,
-    setProfile,
+    setProfile: setOwnProfile,
     requests,
     donors,
     notifications,

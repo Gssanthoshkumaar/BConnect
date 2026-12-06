@@ -2,13 +2,13 @@
 -- B Connect — complete database schema in one file
 -- =============================================================================
 --
--- The final state of all thirteen files in supabase/migrations/ (2026-08-14 to
--- 2026-11-24), written as one script that can be pasted into the Supabase SQL
+-- The final state of all fourteen files in supabase/migrations/ (2026-08-14 to
+-- 2026-12-06), written as one script that can be pasted into the Supabase SQL
 -- Editor and run as a whole.
 --
 -- What it creates
---   17 tables with constraints, foreign keys and indexes; 28 functions;
---   8 triggers; row-level security on every table with 39 policies; column-
+--   18 tables with constraints, foreign keys and indexes; 31 functions;
+--   9 triggers; row-level security on every table with 40 policies; column-
 --   level grants for the `authenticated` role (nothing for `anon`); Realtime
 --   for notifications.
 --
@@ -34,8 +34,9 @@
 -- produce different databases.
 --
 -- Note: Supabase may warn that the script is "destructive" because the body of
--- sync_donor_directory_from_profile() contains a DELETE. That statement runs
--- only later, when a donor's blood group becomes invalid; running this script
+-- sync_donor_directory_from_profile() and consume_ai_quota() contain a DELETE.
+-- Those statements run only later (when a donor's blood group becomes invalid,
+-- or to clear a member's AI counters older than a week); running this script
 -- deletes nothing.
 -- =============================================================================
 
@@ -1729,11 +1730,171 @@ grant execute on function public.send_donation_message(uuid, text) to authentica
 grant execute on function public.set_user_block(uuid, boolean) to authenticated;
 grant execute on function public.report_user(uuid, uuid, text) to authenticated;
 
+-- -----------------------------------------------------------------------------
+-- 10. Shared limits and adults only (migration 20261206100000)
+-- -----------------------------------------------------------------------------
+-- The AI assistant's daily question limit and one emergency SMS alert per
+-- member per hour, kept in the database because the server functions run on
+-- many instances; and the 18+ date-of-birth rule enforced by the database.
+
+-- ---------------------------------------------------------------------------
+-- AI assistant: one counter per member per day (India time)
+-- ---------------------------------------------------------------------------
+
+create table if not exists public.ai_usage (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  day date not null,
+  count integer not null default 0,
+  primary key (user_id, day)
+);
+
+alter table public.ai_usage enable row level security;
+-- No browser access at all: only consume_ai_quota() reads or writes it.
+revoke all on public.ai_usage from anon, authenticated;
+
+do $$
+begin
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'ai_usage' and policyname = 'ai_usage_require_mfa') then
+    create policy ai_usage_require_mfa on public.ai_usage
+      as restrictive for all to authenticated
+      using (public.session_meets_mfa()) with check (public.session_meets_mfa());
+  end if;
+end;
+$$;
+
+create or replace function public.consume_ai_quota(p_daily_limit integer default 60)
+returns boolean
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  uid uuid := auth.uid();
+  day_limit integer := least(greatest(coalesce(p_daily_limit, 60), 1), 200);
+  today date := (now() at time zone 'Asia/Kolkata')::date;
+  used integer;
+begin
+  if uid is null then
+    raise exception 'Sign in first' using errcode = '42501';
+  end if;
+  if not public.session_meets_mfa() then
+    raise exception 'Enter your two-step verification code first' using errcode = '42501';
+  end if;
+  -- One statement, so parallel calls on other instances cannot both pass the limit.
+  insert into public.ai_usage as counter (user_id, day, count)
+  values (uid, today, 1)
+  on conflict (user_id, day) do update
+    set count = counter.count + 1
+    where counter.count < day_limit
+  returning counter.count into used;
+  if used is null then
+    return false;
+  end if;
+  -- Old counters are no longer needed.
+  delete from public.ai_usage where user_id = uid and day < today - 7;
+  return true;
+end;
+$$;
+
+revoke all on function public.consume_ai_quota(integer) from public, anon;
+grant execute on function public.consume_ai_quota(integer) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Emergency SMS: one alert per member per hour
+-- ---------------------------------------------------------------------------
+
+alter table public.donation_requests add column if not exists alerted_at timestamptz;
+
+create or replace function public.claim_emergency_alert(p_request_id uuid)
+returns boolean
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  caller uuid := public.p2p_caller();
+  target public.donation_requests;
+begin
+  -- Serialise this member's claims so two parallel calls cannot both succeed.
+  perform pg_advisory_xact_lock(hashtext('bconnect:emergency-alert'), hashtext(caller::text));
+  select * into target from public.donation_requests where id = p_request_id for update;
+  if not found
+     or target.requester_id <> caller
+     or target.status <> 'PENDING'
+     or target.alerted_at is not null
+     or target.created_at < now() - interval '15 minutes' then
+    return false;
+  end if;
+  if exists (
+    select 1 from public.donation_requests
+    where requester_id = caller and alerted_at > now() - interval '60 minutes'
+  ) then
+    return false;
+  end if;
+  update public.donation_requests set alerted_at = now() where id = p_request_id;
+  return true;
+end;
+$$;
+
+revoke all on function public.claim_emergency_alert(uuid) from public, anon;
+grant execute on function public.claim_emergency_alert(uuid) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Adults only: date of birth between 18 and 100 years ago (India time)
+-- ---------------------------------------------------------------------------
+
+create or replace function public.enforce_adult_date_of_birth()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  dob_text text := btrim(coalesce(new.date_of_birth, ''));
+  born date;
+  today date := (now() at time zone 'Asia/Kolkata')::date;
+  years integer;
+begin
+  if dob_text = '' then
+    return new;
+  end if;
+  -- A profile saved again with the date it already had is not re-checked, so
+  -- an older value cannot stop its owner from editing other fields.
+  if tg_op = 'UPDATE' and new.date_of_birth is not distinct from old.date_of_birth then
+    return new;
+  end if;
+  if dob_text !~ '^\d{4}-\d{2}-\d{2}$' then
+    raise exception 'Enter a valid date of birth.' using errcode = '23514';
+  end if;
+  begin
+    born := dob_text::date;
+  exception when others then
+    raise exception 'Enter a valid date of birth.' using errcode = '23514';
+  end;
+  if born > today then
+    raise exception 'Enter a valid date of birth.' using errcode = '23514';
+  end if;
+  years := extract(year from age(today, born))::integer;
+  if years < 18 then
+    raise exception 'Donors must be at least 18 years old.' using errcode = '23514';
+  end if;
+  if years > 100 then
+    raise exception 'Enter a valid date of birth.' using errcode = '23514';
+  end if;
+  return new;
+end;
+$$;
+
+revoke all on function public.enforce_adult_date_of_birth() from public, anon, authenticated;
+
+create or replace trigger profiles_enforce_adult_date_of_birth
+before insert or update of date_of_birth on public.profiles
+for each row execute function public.enforce_adult_date_of_birth();
+
 commit;
 
 -- -----------------------------------------------------------------------------
 -- Summary (read-only). Expected on a correct install:
---   tables 17, rls_enabled 17, policies 39, functions 28, triggers 8,
+--   tables 18, rls_enabled 18, policies 40, functions 31, triggers 9,
 --   realtime_notifications true, anon_table_grants 0, unexpected_policies none
 -- -----------------------------------------------------------------------------
 
@@ -1742,7 +1903,8 @@ with bc_tables(name) as (
          ('notifications'), ('donation_history'), ('donor_directory'), ('donation_requests'),
          ('organization_applications'), ('coordinator_memberships'), ('donor_eligibility_reviews'),
          ('donation_messages'), ('user_blocks'), ('abuse_reports'),
-         ('contact_releases'), ('match_approvals'), ('request_audit_log')
+         ('contact_releases'), ('match_approvals'), ('request_audit_log'),
+         ('ai_usage')
 ), bc_policies(name) as (
   values ('profiles_select_self'), ('profiles_insert_self'), ('profiles_update_self'),
          ('donor_directory_read_available'), ('donor_directory_require_complete_profile'), ('blood_requests_read_requester_or_coordinator'),
@@ -1766,7 +1928,8 @@ with bc_tables(name) as (
          ('contact_releases_require_mfa'),
          ('request_audit_log_require_mfa'),
          ('donation_messages_read_participants'), ('user_blocks_read_own'), ('abuse_reports_read_own'),
-         ('donation_messages_require_mfa'), ('user_blocks_require_mfa'), ('abuse_reports_require_mfa')
+         ('donation_messages_require_mfa'), ('user_blocks_require_mfa'), ('abuse_reports_require_mfa'),
+         ('ai_usage_require_mfa')
 )
 select
   (select count(*) from pg_tables t join bc_tables b on b.name = t.tablename where t.schemaname = 'public') as tables,
@@ -1779,11 +1942,12 @@ select
      'stamp_blood_request_times', 'coordinator_match_ready', 'limit_pending_organization_applications',
      'is_active_coordinator', 'export_my_data', 'delete_my_account', 'session_meets_mfa', 'directory_display_name', 'profile_is_complete',
      'p2p_is_blocked', 'p2p_notify', 'p2p_caller', 'send_donation_request', 'respond_to_donation_request',
-     'cancel_donation_request', 'get_donation_contacts', 'send_donation_message', 'set_user_block', 'report_user')) as functions,
+     'cancel_donation_request', 'get_donation_contacts', 'send_donation_message', 'set_user_block', 'report_user',
+     'consume_ai_quota', 'claim_emergency_alert', 'enforce_adult_date_of_birth')) as functions,
   (select count(*) from pg_trigger where not tgisinternal and tgname in (
      'profiles_bind_email', 'profiles_reset_verification', 'profiles_sync_donor_directory',
      'blood_request_transition_guard', 'blood_requests_rate_limit', 'blood_requests_stamp_times',
-     'blood_request_audit', 'organization_applications_pending_cap')) as triggers,
+     'blood_request_audit', 'organization_applications_pending_cap', 'profiles_enforce_adult_date_of_birth')) as triggers,
   exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'notifications') as realtime_notifications,
   (select count(*) from information_schema.role_table_grants g join bc_tables b on b.name = g.table_name
      where g.table_schema = 'public' and g.grantee = 'anon') as anon_table_grants,

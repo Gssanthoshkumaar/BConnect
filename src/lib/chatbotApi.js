@@ -1,243 +1,251 @@
 /**
- * B Connect — Smart AI Blood Assistant client API.
+ * B Connect Assist — client API.
  * Calls the server-side /api/chatbot endpoint (no API keys in frontend code)
- * and integrates with Supabase P2P donation requests + Realtime updates.
+ * and sends emergency requests through the person-to-person request RPC.
  */
 import { supabase, isSupabaseConfigured } from './supabaseClient.js'
 import { compatibleDonorGroups, isValidBloodGroup } from './utils.js'
 import { MAX_DONORS_PER_SEND, sendDonationRequest } from './p2pApi.js'
-import { normalisePhone, phonePattern } from './validation.js'
+import { CHAT_PAGES, cleanSuggestionIds } from '../data/chatbotSuggestions.js'
+import { ELIGIBILITY_DISCLAIMER, ELIGIBILITY_REASONS } from '../data/chatbotContent.js'
+import { fillIn } from './i18n.js'
 
-export const DEFAULT_QUICK_ACTIONS = [
-  'Am I eligible to donate?',
-  'How to use B Connect?',
-  'Emergency blood request',
-  'Nearby blood banks',
+export const MESSAGE_MAX = 800
+const HISTORY_TURNS = 4
+const HISTORY_MAX_CHARS = 2000
+const ASK_TIMEOUT_MS = 12000
+// Matches MAX_TEXT in server/emergencyNotify.js, which rejects longer text.
+export const HOSPITAL_MAX = 120
+export const CITY_MAX = 80
+// Fills the {cityMax} / {hospitalMax} placeholders of the validation messages.
+export const EMERGENCY_LIMITS = { cityMax: CITY_MAX, hospitalMax: HOSPITAL_MAX }
+
+// Stored and sent in English (the donor's note and the deadline depend on the
+// exact value); the screen shows t(option).
+export const URGENCY_OPTIONS = [
+  'Immediate (within 2 hours)',
+  'Urgent (within 6 hours)',
+  'Today (within 24 hours)',
 ]
 
-export async function askChatbot(message, history = [], language = 'en') {
+// English keys, translated where the chat renders them (assistant.js INDIRECT).
+export const ASK_ERRORS = {
+  401: 'Please sign in to ask your own questions. The ready-made options work without signing in.',
+  429: 'You’ve asked a lot of questions in a short time. Please try again in a few minutes.',
+  unavailable: 'I can’t answer that right now. Please try again in a little while.',
+}
+
+// `answer` is an English key here, never translated text.
+const askError = (key) => ({ ok: false, answer: ASK_ERRORS[key], suggestions: key === 401 ? ['sign_in'] : [] })
+
+/**
+ * The conversation sent with a question: only typed questions and AI answers
+ * (never eligibility results, request details or blood-bank lists), the last
+ * few turns, oldest dropped first until it fits the server's size limit.
+ */
+export function buildHistory(messages = []) {
+  const turns = messages
+    .filter((m) => m && m.freeText && (m.role === 'user' || m.role === 'bot'))
+    .slice(-HISTORY_TURNS)
+    .map((m) => ({ role: m.role, text: String(m.text || '').slice(0, MESSAGE_MAX) }))
+  let total = turns.reduce((sum, turn) => sum + turn.text.length, 0)
+  while (turns.length && total > HISTORY_MAX_CHARS) total -= turns.shift().text.length
+  return turns
+}
+
+function timeoutSignal() {
+  return typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+    ? AbortSignal.timeout(ASK_TIMEOUT_MS)
+    : undefined
+}
+
+/**
+ * Asks the server one free-text question. Never throws: every failure
+ * becomes a short message the chat can show. Besides the question and a few
+ * earlier typed turns, only the language and an allowlisted page name are
+ * sent: never a name, phone number, city or any other profile detail.
+ * Returns { ok, answer, suggestions (ids), offline? }. When ok is false the
+ * answer is an English key from ASK_ERRORS, to be shown with t().
+ */
+export async function askChatbot(message, { history = [], language = 'en', page = 'other', accessToken = '', fetchImpl = fetch } = {}) {
+  // The language only asks the server to answer in it.
+  const lang = language === 'ta' ? 'ta' : 'en'
+  const where = CHAT_PAGES.includes(page) ? page : 'other'
   const trimmed = String(message || '').trim()
-  if (!trimmed || trimmed.length > 800) {
-    return {
-      answer: language === 'ta'
-        ? '1 முதல் 800 எழுத்துகளுக்குள் ஒரு செய்தியை உள்ளிடவும்.'
-        : 'Please enter a message between 1 and 800 characters.',
-      suggestions: DEFAULT_QUICK_ACTIONS,
-    }
-  }
+  if (!trimmed || trimmed.length > MESSAGE_MAX) return askError('unavailable')
+  // The endpoint needs a signed-in session; do not spend a request without one.
+  if (!accessToken) return askError(401)
 
   try {
-    const res = await fetch('/api/chatbot', {
+    const res = await fetchImpl('/api/chatbot', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        message: trimmed,
-        language: language === 'ta' ? 'ta' : 'en',
-        history: history.slice(-8).map((m) => ({
-          role: m.role === 'user' ? 'user' : 'bot',
-          text: String(m.text || '').slice(0, 800),
-        })),
-      }),
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
+      body: JSON.stringify({ message: trimmed, language: lang, history, page: where }),
+      signal: timeoutSignal(),
     })
-
-    const data = await res.json().catch(() => ({}))
-    if (res.status === 429) {
-      return {
-        answer: data.error || (language === 'ta'
-          ? 'அதிக கோரிக்கைகள் அனுப்பப்பட்டுள்ளன. சற்று நேரம் காத்திருக்கவும்.'
-          : 'Too many requests right now. Please wait a moment before trying again.'),
-        suggestions: ['How to use B Connect?', 'Nearby blood banks'],
-      }
-    }
-    if (!res.ok && !data.answer) {
-      return {
-        answer: language === 'ta'
-          ? 'இப்போது AI உதவியாளரைத் தொடர்பு கொள்ள முடியவில்லை. கீழே உள்ள வழிகாட்டி விருப்பங்களைப் பயன்படுத்தவும்.'
-          : 'Could not reach the AI assistant right now. You can still use the guided quick actions below.',
-        suggestions: DEFAULT_QUICK_ACTIONS,
-      }
-    }
-
+    if (res.status === 401) return askError(401)
+    if (res.status === 429) return askError(429)
+    if (!res.ok) return askError('unavailable')
+    const data = await res.json().catch(() => null)
+    const answer = typeof data?.answer === 'string' ? data.answer.trim() : ''
+    if (!answer) return askError('unavailable')
     return {
-      answer: data.answer || '',
-      suggestions: Array.isArray(data.suggestions) && data.suggestions.length
-        ? data.suggestions.slice(0, 4)
-        : DEFAULT_QUICK_ACTIONS,
+      ok: true,
+      answer,
+      suggestions: cleanSuggestionIds(data.suggestions),
+      offline: data.offline === true,
     }
   } catch {
-    return {
-      answer: language === 'ta'
-        ? 'இணைய இணைப்பில் சிக்கல் உள்ளது. மீண்டும் முயற்சிக்கவும்.'
-        : 'Network error reaching the assistant. Please check your connection and try again.',
-      suggestions: DEFAULT_QUICK_ACTIONS,
-    }
+    return askError('unavailable')
   }
 }
 
 /**
  * Educational blood donation eligibility helper.
  * Never guarantees eligibility or replaces medical officer screening.
+ * `sex` is 'male', 'female' or '' (unknown: the longer 4-month gap applies).
+ * The gap matches src/components/BloodGuide.jsx: 3 months (men), 4 months (women).
  */
-export function evaluateDonationEligibility({ age, weightKg, daysSinceLastDonation, hasHealthRisk }) {
+export function evaluateDonationEligibility({ age, weightKg, daysSinceLastDonation, hasHealthRisk, sex = '' }) {
   const numAge = Number(age)
   const numWeight = Number(weightKg)
-  const numDays = daysSinceLastDonation === 'never' ? 999 : Number(daysSinceLastDonation)
+  const numDays = daysSinceLastDonation === 'never' ? Infinity : Number(daysSinceLastDonation)
+  const minGapDays = sex === 'male' ? 90 : 120
 
-  const reasons = []
-  if (!Number.isFinite(numAge) || numAge < 18 || numAge > 65) {
-    reasons.push('General whole-blood guidelines require donors to be 18–65 years old.')
-  }
-  if (!Number.isFinite(numWeight) || numWeight < 45) {
-    reasons.push('Minimum recommended weight for blood donation is typically 45 kg.')
-  }
-  if (!Number.isFinite(numDays) || numDays < 90) {
-    reasons.push('In India, a minimum gap of 90 days (3 months) between whole-blood donations is commonly recommended.')
-  }
-  if (hasHealthRisk) {
-    reasons.push('Recent fever, infection, medication, surgery, pregnancy, or a tattoo/piercing within 6 months may temporarily defer donation.')
-  }
+  const codes = []
+  if (!Number.isFinite(numAge) || numAge < 18 || numAge > 65) codes.push('age')
+  if (!Number.isFinite(numWeight) || numWeight < 45) codes.push('weight')
+  if (Number.isNaN(numDays) || numDays < minGapDays) codes.push('gap')
+  if (hasHealthRisk) codes.push('health')
 
   return {
-    mayBeEligible: reasons.length === 0,
-    reasons,
-    disclaimer:
-      'Educational guidance only — this does not guarantee eligibility or replace the mandatory medical screening and hemoglobin check at the blood bank.',
+    mayBeEligible: codes.length === 0,
+    codes,
+    reasons: codes.map((code) => ELIGIBILITY_REASONS[code]),
+    disclaimer: ELIGIBILITY_DISCLAIMER,
   }
 }
 
 /**
- * Validates emergency blood request fields collected by the chatbot.
+ * Checks the emergency request fields collected by the chatbot.
+ * Returns null, or { field, message } where message is an English key with
+ * {cityMax} / {hospitalMax} placeholders (fill with EMERGENCY_LIMITS).
+ * No phone number or case note is collected: contact details are shared only
+ * through get_donation_contacts after a donor accepts.
  */
-export function validateEmergencyRequest(form) {
-  if (!isValidBloodGroup(form.bloodGroup)) return 'Select a valid blood group (e.g., O+, A-, AB+).'
-  if (!form.city || form.city.trim().length < 2 || form.city.trim().length > 80) {
-    return 'Enter a valid city or district (2–80 characters).'
+export function checkEmergencyRequest(form) {
+  if (!isValidBloodGroup(form?.bloodGroup)) return { field: 'bloodGroup', message: 'Select a valid blood group (e.g., O+, A-, AB+).' }
+  const city = String(form.city || '').trim()
+  if (city.length < 2 || city.length > CITY_MAX) {
+    return { field: 'city', message: 'Enter a valid city or district (2–{cityMax} characters).' }
   }
-  if (!form.hospitalName || form.hospitalName.trim().length < 2 || form.hospitalName.trim().length > 160) {
-    return 'Enter a valid hospital name (2–160 characters).'
+  const hospital = String(form.hospitalName || '').trim()
+  if (hospital.length < 2 || hospital.length > HOSPITAL_MAX) {
+    return { field: 'hospitalName', message: 'Enter a valid hospital name (2–{hospitalMax} characters).' }
   }
   const units = Number(form.units)
   if (!Number.isInteger(units) || units < 1 || units > 10) {
-    return 'Enter number of units between 1 and 10.'
+    return { field: 'units', message: 'Enter number of units between 1 and 10.' }
   }
-  if (!['Immediate (within 2 hours)', 'Urgent (within 6 hours)', 'Today (within 24 hours)'].includes(form.urgency)) {
-    return 'Select the required urgency.'
-  }
-  const phone = normalisePhone(form.contactInfo || '')
-  if (!phonePattern.test(phone)) {
-    return 'Enter a valid contact phone number (e.g. +919876543210).'
-  }
-  if (!form.verificationNote || form.verificationNote.trim().length < 5 || form.verificationNote.trim().length > 200) {
-    return 'Provide brief request verification details (e.g. patient ward/case note, 5–200 chars).'
-  }
-  return ''
+  if (!URGENCY_OPTIONS.includes(form.urgency)) return { field: 'urgency', message: 'Select the required urgency.' }
+  return null
 }
 
-function urgencyToIso(urgency) {
-  const hours = urgency.includes('2 hours') ? 2 : urgency.includes('6 hours') ? 6 : 24
-  return new Date(Date.now() + hours * 3600_000).toISOString()
+/** The first problem with an emergency request in plain English, or ''. */
+export function validateEmergencyRequest(form) {
+  const problem = checkEmergencyRequest(form)
+  return problem ? fillIn(problem.message, EMERGENCY_LIMITS) : ''
 }
 
-/**
- * Finds compatible opted-in donors (exact city first, expanding radius to other cities if needed)
- * and submits secure person-to-person requests via Supabase send_donation_request RPC.
- * Never exposes donor contact information publicly.
- */
-export async function submitEmergencyBloodRequest(form, { user, donors = [], accessToken = '' } = {}) {
-  const errorMsg = validateEmergencyRequest(form)
-  if (errorMsg) throw new Error(errorMsg)
+function urgencyToIso(urgency, now = Date.now()) {
+  const hours = urgency === URGENCY_OPTIONS[0] ? 2 : urgency === URGENCY_OPTIONS[1] ? 6 : 24
+  return new Date(now + hours * 3600_000).toISOString()
+}
 
-  if (!isSupabaseConfigured || !user?.id) {
-    return {
-      mode: 'preview',
-      submittedRequests: [],
-      matchedCount: 0,
-      expandedRadius: false,
-      message: 'Sign in with a configured Supabase account to send live requests to verified donors.',
-    }
-  }
+/** The note every chosen donor sees before accepting: urgency only, no contact details. */
+export function buildRequestNote(urgency) {
+  return `Emergency request (${urgency}) sent through B Connect Assist.`
+}
 
+/** Opted-in available compatible donors, same city first, then exact group, then verified. */
+function rankDonors(form, donors = [], userId = null) {
   const allowedGroups = compatibleDonorGroups(form.bloodGroup)
-  const targetCity = form.city.trim().toLowerCase()
-
+  const targetCity = String(form.city || '').trim().toLowerCase()
+  const isLocal = (d) => (d.city || '').trim().toLowerCase() === targetCity
   const pool = donors.filter(
-    (d) => d.id !== user.id && d.availability === 'Available' && allowedGroups.includes(d.blood_group),
+    (d) => d.id && d.id !== userId && d.availability === 'Available' && allowedGroups.includes(d.blood_group),
   )
-
-  const localMatches = pool.filter((d) => (d.city || '').trim().toLowerCase() === targetCity)
-  const expandedRadius = localMatches.length === 0 && pool.length > 0
-
   const ranked = [...pool].sort((a, b) => {
-    const aLocal = Number((a.city || '').trim().toLowerCase() === targetCity)
-    const bLocal = Number((b.city || '').trim().toLowerCase() === targetCity)
-    if (aLocal !== bLocal) return bLocal - aLocal
+    if (isLocal(a) !== isLocal(b)) return Number(isLocal(b)) - Number(isLocal(a))
     const aExact = Number(a.blood_group === form.bloodGroup)
     const bExact = Number(b.blood_group === form.bloodGroup)
     if (aExact !== bExact) return bExact - aExact
     return Number(Boolean(b.verified)) - Number(Boolean(a.verified))
   })
+  return { ranked, expandedRadius: pool.length > 0 && !pool.some(isLocal) }
+}
 
+/**
+ * Sends person-to-person requests to up to 3 compatible donors, one at a time
+ * so the best-ranked donors get it if a database limit stops the rest.
+ * Returns { mode: 'preview' | 'no_donors' | 'submitted' | 'failed',
+ *           submittedRequests, failures, expandedRadius }.
+ */
+export async function submitEmergencyBloodRequest(
+  form,
+  { user, donors = [], accessToken = '', client = supabase, fetchImpl = fetch, configured = isSupabaseConfigured } = {},
+) {
+  const errorMsg = validateEmergencyRequest(form)
+  if (errorMsg) throw new Error(errorMsg)
+
+  const empty = { submittedRequests: [], failures: [], expandedRadius: false }
+  if (!configured || !user?.id) return { mode: 'preview', ...empty }
+
+  const { ranked, expandedRadius } = rankDonors(form, donors, user.id)
   const chosen = ranked.slice(0, MAX_DONORS_PER_SEND)
-  if (!chosen.length) {
-    return {
-      mode: 'no_donors',
-      submittedRequests: [],
-      matchedCount: 0,
-      expandedRadius: false,
-      message: 'No opted-in available donors matched right now. Please contact a nearby verified blood bank or call 112 / 108.',
-    }
-  }
+  if (!chosen.length) return { mode: 'no_donors', ...empty }
 
-  const safeNote = `[${form.urgency}] Contact: ${normalisePhone(form.contactInfo)} | Verification: ${form.verificationNote.trim()}`.slice(0, 500)
+  const city = form.city.trim()
+  const hospitalName = form.hospitalName.trim()
+  const units = Number(form.units)
   const neededBy = urgencyToIso(form.urgency)
+  const message = buildRequestNote(form.urgency)
 
   const submittedRequests = []
+  const failures = []
   for (const donor of chosen) {
-    const row = await sendDonationRequest(
-      {
-        donorId: donor.id,
-        bloodGroup: form.bloodGroup,
-        units: Number(form.units),
-        hospitalName: form.hospitalName.trim(),
-        city: form.city.trim(),
-        neededBy,
-        message: safeNote,
-      },
-      supabase,
-    )
-    if (row) {
+    try {
+      const row = await sendDonationRequest(
+        { donorId: donor.id, bloodGroup: form.bloodGroup, units, hospitalName, city, neededBy, message },
+        client,
+      )
+      if (!row?.id) throw new Error('No request was created.')
       submittedRequests.push({
         id: row.id,
         status: row.status || 'PENDING',
         donorLabel: donor.name || 'Registered donor',
-        donorCity: donor.city || form.city.trim(),
+        donorCity: donor.city || city,
         donorGroup: donor.blood_group,
       })
+    } catch (error) {
+      failures.push({ donorLabel: donor.name || 'Registered donor', error })
     }
   }
 
-  // Trigger optional server-side Twilio SMS dispatch (non-blocking).
-  if (accessToken) {
-    fetch('/api/emergency-notify', {
+  // Optional coordinator SMS. The server checks for a matching request this
+  // user just sent, so it is only worth calling when one went through.
+  if (submittedRequests.length && accessToken) {
+    fetchImpl('/api/emergency-notify', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${accessToken}`,
-      },
-      body: JSON.stringify({
-        bloodGroup: form.bloodGroup,
-        city: form.city.trim(),
-        hospitalName: form.hospitalName.trim(),
-        units: Number(form.units),
-      }),
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
+      body: JSON.stringify({ bloodGroup: form.bloodGroup, city, hospitalName: hospitalName.slice(0, HOSPITAL_MAX), units }),
     }).catch(() => {})
   }
 
   return {
-    mode: 'submitted',
+    mode: submittedRequests.length ? 'submitted' : 'failed',
     submittedRequests,
-    matchedCount: chosen.length,
+    failures,
     expandedRadius,
-    message: `Sent ${submittedRequests.length} secure request(s) to compatible donors. Live status updates will appear here automatically.`,
   }
 }

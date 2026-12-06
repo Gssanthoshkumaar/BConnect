@@ -13,8 +13,9 @@ export async function exportMyData(client = supabase) {
 
 /**
  * Erases the signed-in user (delete_my_account RPC). The database refuses,
- * with a message written for the user, while a request or match is in
- * progress or the user is an active coordinator.
+ * with a message written for the user, while one of their requests is still
+ * waiting or accepted, or while a partner hospital keeps a record from the
+ * earlier hospital pilot.
  */
 export async function deleteMyAccount(client = supabase) {
   const { error } = await client.rpc('delete_my_account')

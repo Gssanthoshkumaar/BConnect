@@ -12,8 +12,8 @@ export default function NotFoundPage() {
       <h1 className="mt-3 text-3xl font-semibold text-slate-900">{t("This page doesn't exist")}</h1>
       <p className="mt-3 text-sm leading-6 text-slate-600">{t('Check the address, or head back to continue using B Connect.')}</p>
       <div className="mt-8 flex flex-wrap justify-center gap-4">
-        <Link to="/" className="rounded-lg bg-red-600 px-6 py-3 text-sm font-semibold text-white hover:bg-red-700">{t('Go home')}</Link>
-        {user || profile ? <Link to="/dashboard" className="rounded-lg border border-slate-200 px-6 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50">{t('Go to dashboard')}</Link> : null}
+        <Link to="/" className="inline-flex min-h-[44px] items-center rounded-lg bg-red-600 px-6 py-3 text-sm font-semibold text-white hover:bg-red-700">{t('Go home')}</Link>
+        {user || profile ? <Link to="/dashboard" className="inline-flex min-h-[44px] items-center rounded-lg border border-slate-200 px-6 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50">{t('Go to dashboard')}</Link> : null}
       </div>
     </div>
   )

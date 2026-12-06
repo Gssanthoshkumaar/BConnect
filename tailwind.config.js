@@ -48,10 +48,7 @@ export default {
       },
       colors: {
         red: brandRed,
-        rose: brandRed,
         slate: neutral,
-        brand: { DEFAULT: '#DF1827', dark: '#C4242B', coral: '#F84464', soft: '#FEF1F3' },
-        ink: { DEFAULT: '#333333', muted: '#666666' },
         strip: '#333545', // dark promo / emergency strip
         footer: { DEFAULT: '#333338', text: '#A5A5A5' },
         // Sign-in card: warm paper and a soft filled field.

@@ -62,25 +62,6 @@ img {
   background: rgba(239, 68, 68, 0.15);
 }
 
-@keyframes fadeIn {
-  from { opacity: 0; transform: scale(0.95); }
-  to { opacity: 1; transform: scale(1); }
-}
-
-@keyframes fadeInUp {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-/* Hide scrollbar for clean tab scrolling on mobile */
-.no-scrollbar::-webkit-scrollbar {
-  display: none;
-}
-.no-scrollbar {
-  -ms-overflow-style: none;
-  scrollbar-width: none;
-}
-
 /* Safe area padding for mobile bottom bar */
 .pb-safe {
   padding-bottom: max(1rem, env(safe-area-inset-bottom));
@@ -102,4 +83,38 @@ img {
 :focus-visible {
   outline: 2px solid #dc2626;
   outline-offset: 2px;
+}
+
+/* Loading animation (src/components/Preloader.jsx): the owner's loading.html
+   (2026-12-06), sped up from 1.2 s to 0.8 s a wave at the owner's request. */
+.bc-preloader {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+.bc-preloader span {
+  display: block;
+  height: 15px;
+  width: 15px;
+  background: #19e3d5;
+  margin: 0 7px;
+  border-radius: 10px;
+  animation: bc-upDown 0.8s ease-in-out infinite;
+}
+
+.bc-preloader span:nth-child(1) { animation-delay: .1s; }
+.bc-preloader span:nth-child(2) { animation-delay: .2s; }
+.bc-preloader span:nth-child(3) { animation-delay: .3s; }
+.bc-preloader span:nth-child(4) { animation-delay: .4s; }
+.bc-preloader span:nth-child(5) { animation-delay: .5s; }
+
+@keyframes bc-upDown {
+  0%   { height: 15px; background: #19e3d5; }
+  50%  { height: 60px; background: #d33deb; }
+  100% { height: 15px; background: #f00e43; }
 }

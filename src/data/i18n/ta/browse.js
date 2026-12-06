@@ -32,6 +32,8 @@ export default {
   'Words on giving blood': 'இரத்த தானம் பற்றிய வாசகங்கள்',
   'Choose a quote': 'ஒரு வாசகத்தைத் தேர்ந்தெடுங்கள்',
   'Quote {number} of {total}': 'வாசகம் {number} / {total}',
+  'Pause quotes': 'வாசகங்களை நிறுத்து',
+  'Play quotes': 'வாசகங்களை இயக்கு',
 
   // Dashboard
   'Welcome back': 'மீண்டும் வருக',
@@ -61,20 +63,6 @@ export default {
   'Call': 'அழையுங்கள்:',
   'or': 'அல்லது',
   ', or go to the nearest hospital.': " அல்லது மருத்துவமனைக்குச் செல்லுங்கள்.",
-  // Urgency levels as stored on a request (shown on request cards)
-  'CRITICAL': 'உயிர் ஆபத்து',
-  'HIGH': 'அதிக அவசரம்',
-  'MEDIUM': 'மிதமான அவசரம்',
-  'LOW': 'குறைந்த அவசரம்',
-
-  // Request status (src/lib/pilotWorkflow.js statusLabel)
-  'Awaiting coordinator review': 'ஒருங்கிணைப்பாளர் பரிசீலனைக்குக் காத்திருக்கிறது',
-  'Reviewed by the partner': 'கூட்டாளரால் பரிசீலிக்கப்பட்டது',
-  'Donor match under confirmation': 'கொடையாளர் பொருத்தம் உறுதிசெய்யப்படுகிறது',
-  'Match confirmed': 'பொருத்தம் உறுதிசெய்யப்பட்டது',
-  'Donation fulfilled': 'தானம் நிறைவேற்றப்பட்டது',
-  'Request cancelled': 'கோரிக்கை ரத்து செய்யப்பட்டது',
-  'Status unavailable': 'நிலை தெரியவில்லை',
 
   // List errors (src/lib/useAppData.js)
   'The donor directory could not be loaded.': 'கொடையாளர் பட்டியலை ஏற்ற முடியவில்லை.',
@@ -115,7 +103,6 @@ export default {
   'Back to Find blood': 'இரத்தம் தேடலுக்குத் திரும்பு',
   'Donor directory entry': 'கொடையாளர் பட்டியல் பதிவு',
   'Availability': 'கிடைக்கும் நிலை',
-  'Not yet reviewed': 'இன்னும் பரிசீலிக்கப்படவில்லை',
   'Can donate red cells to': 'இவர்களுக்கு இரத்தச் சிவப்பணுக்களைத் தரலாம்',
 
   // Notifications
@@ -157,7 +144,7 @@ export default {
   '3 months (men), 4 months (women)': '3 மாதங்கள் (ஆண்கள்), 4 மாதங்கள் (பெண்கள்)',
 
   // Connection banner and toast
-  'You are offline. Do not rely on B Connect for urgent coordination until your connection returns.': 'நீங்கள் இணைய இணைப்பில் இல்லை. இணைப்பு திரும்பும் வரை அவசர ஒருங்கிணைப்புக்கு B Connect-ஐ நம்ப வேண்டாம்.',
+  'You are offline. Do not rely on B Connect for urgent requests until your connection returns.': 'நீங்கள் இணைய இணைப்பில் இல்லை. இணைப்பு திரும்பும் வரை அவசரக் கோரிக்கைகளுக்கு B Connect-ஐ நம்ப வேண்டாம்.',
   'Low-data mode detected. Images and non-essential activity are kept minimal.': 'குறைந்த டேட்டா பயன்முறை கண்டறியப்பட்டது. படங்களும் அவசியமில்லாத செயல்பாடுகளும் குறைவாக வைக்கப்படுகின்றன.',
   'Dismiss message': 'செய்தியை மூடு',
 }
@@ -169,11 +156,6 @@ export const INDIRECT = [
   'Find a donor', 'Send a request', 'Connect',
   'Search by blood group and city.', 'The donor gets an alert and can accept or decline.',
   'After they accept, you can call or chat and meet at a blood bank.',
-  // request.emergency_level values
-  'CRITICAL', 'HIGH', 'MEDIUM', 'LOW',
-  // statusLabel() in src/lib/pilotWorkflow.js
-  'Awaiting coordinator review', 'Reviewed by the partner', 'Donor match under confirmation', 'Match confirmed',
-  'Donation fulfilled', 'Request cancelled', 'Status unavailable',
   // dataStatus.*.error in src/lib/useAppData.js
   'The donor directory could not be loaded.', 'Your requests could not be loaded.', 'Notifications could not be loaded.',
   // donor.availability values

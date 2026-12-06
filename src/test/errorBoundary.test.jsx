@@ -36,4 +36,13 @@ describe('ErrorBoundary', () => {
     expect(screen.getByText('Page works')).toBeTruthy()
     quiet.mockRestore()
   })
+
+  it('shows only the given fallback when one is passed, so a side widget crash hides just the widget', () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {})
+    state.crash = true
+    render(<main><h1>Page</h1><ErrorBoundary fallback={null}><Fragile /></ErrorBoundary></main>)
+    expect(screen.getByRole('heading', { name: 'Page' })).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+    quiet.mockRestore()
+  })
 })

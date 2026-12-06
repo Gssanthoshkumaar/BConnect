@@ -45,8 +45,6 @@ export function createBackend({ withTwoStep = false, incomingRequest = false, go
       { user_id: 'd1', display_name: 'Donor 7f3a', blood_group: 'O-', city: 'Chennai', availability: 'Available', donation_count: 2, verified: true },
       { user_id: 'd2', display_name: 'Donor 21bc', blood_group: 'A+', city: 'Madurai', availability: 'Available', donation_count: 0, verified: false },
     ],
-    partners: [{ id: 'org-1', display_name: 'Verified Test Hospital', city: 'Chennai' }],
-    requests: [],
     // Person-to-person requests, messages and the other people's contacts.
     donationRequests: incomingRequest ? [{
       id: 'dr-in-1', requester_id: 'u-ravi', donor_id: user.id, requester_name: 'Ravi', donor_name: 'Donor 00000000',
@@ -75,6 +73,18 @@ const json = (route, body, status = 200) => route.fulfill({ status, contentType:
 
 /** Routes every request for the fake project to `backend`. */
 export async function useFakeSupabase(page, backend) {
+  // The app's own serverless endpoints (the assistant and its optional SMS
+  // alert) are not part of the preview server, so answer them here instead of
+  // letting them 404. Each call is recorded like the Supabase ones.
+  await page.route('**/api/**', async (route) => {
+    const request = route.request()
+    const url = new URL(request.url())
+    backend.calls.push({ method: request.method(), path: url.pathname, search: url.search, body: request.postDataJSON?.() ?? null })
+    if (url.pathname === '/api/chatbot') return json(route, { answer: 'Offline guide', suggestions: [], offline: true })
+    if (url.pathname === '/api/emergency-notify') return json(route, { ok: true, sms: { sent: false } })
+    return json(route, { error: 'Not found' }, 404)
+  })
+
   // Realtime: accept the socket and answer joins, so the app reports "live".
   await page.routeWebSocket(/e2e-test\.supabase\.co\/realtime/, (ws) => {
     ws.onMessage((message) => {
@@ -125,24 +135,11 @@ export async function useFakeSupabase(page, backend) {
     if (method === 'GET') {
       if (table === 'profiles') return json(route, [backend.profile])
       if (table === 'donor_directory') return json(route, backend.donors)
-      if (table === 'blood_requests') return json(route, backend.requests)
       if (table === 'notifications') return json(route, backend.notifications)
-      if (table === 'pilot_organizations') return json(route, backend.partners)
-      if (table === 'coordinator_memberships') return json(route, [])
       if (table === 'donation_requests') return json(route, backend.donationRequests)
       if (table === 'donation_messages') return json(route, backend.messages)
       if (table === 'user_blocks') return json(route, [])
       return json(route, [])
-    }
-    if (table === 'rpc/create_pilot_request') {
-      const row = {
-        id: `req-${backend.requests.length + 1}`, requester_id: backend.user.id, partner_organization_id: body.p_partner_organization_id,
-        patient_name: body.p_patient_name, blood_group: body.p_blood_group, units: body.p_units, hospital_name: body.p_hospital_name,
-        city: body.p_city, emergency_level: body.p_emergency_level, status: 'DRAFT', required_by: body.p_required_by,
-        created_at: new Date().toISOString(), updated_at: new Date().toISOString(), consent_id: 'consent-1',
-      }
-      backend.requests.unshift(row)
-      return json(route, [row])
     }
     const other = (request) => (request.requester_id === backend.user.id ? request.donor_id : request.requester_id)
     const findRequest = () => backend.donationRequests.find((r) => r.id === body?.p_request_id)
@@ -179,7 +176,7 @@ export async function useFakeSupabase(page, backend) {
       return json(route, message)
     }
     if (table === 'rpc/set_user_block' || table === 'rpc/report_user') return route.fulfill({ status: 204 })
-    if (table === 'rpc/export_my_data') return json(route, { format: 'b-connect-export-v1', profile: backend.profile, blood_requests: backend.requests })
+    if (table === 'rpc/export_my_data') return json(route, { format: 'b-connect-export-v1', profile: backend.profile, donation_requests: backend.donationRequests })
     if (table === 'rpc/delete_my_account') {
       backend.deleted = true
       return route.fulfill({ status: 204 })

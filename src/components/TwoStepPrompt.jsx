@@ -78,10 +78,10 @@ export default function TwoStepPrompt() {
 
       <p className="mt-4 text-center text-sm text-slate-700">
         {t('Not you, or lost your phone?')}{' '}
-        <button type="button" onClick={() => signOut()} className="font-semibold text-red-700 underline-offset-4 hover:underline">{t('Log out')}</button>
+        <button type="button" onClick={() => signOut().catch(() => setError('Logging out failed. Check your connection and try again.'))} className="inline-flex min-h-[44px] items-center font-semibold text-red-700 underline-offset-4 hover:underline">{t('Log out')}</button>
       </p>
       <p className="mt-auto pt-4 text-center text-xs leading-5 text-slate-600">
-        {t('Lost access to your authenticator app? Ask your partner administrator to reset your two-step verification.')}
+        {t('Lost access to your authenticator app? Contact B Connect support to reset your two-step verification.')}
       </p>
     </AuthCard>
   )

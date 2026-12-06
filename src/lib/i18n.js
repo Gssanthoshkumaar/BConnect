@@ -7,10 +7,6 @@ import { safeStorage } from './utils.js'
 // {name} in the text and filled from the second argument.
 
 export const LANGUAGE_KEY = 'bconnect-language'
-export const LANGUAGES = [
-  { code: 'en', label: 'English' },
-  { code: 'ta', label: 'தமிழ்' },
-]
 
 export const readLanguage = () => (safeStorage.get(LANGUAGE_KEY) === 'ta' ? 'ta' : 'en')
 

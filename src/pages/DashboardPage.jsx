@@ -88,7 +88,7 @@ export default function DashboardPage() {
                 <p className="text-slate-600">{isAvailable ? t('People who need blood can find you in the directory.') : t('You are hidden from the directory.')}</p>
               </div>
             </div>
-            <Link to="/profile" className="mt-4 inline-flex w-full items-center justify-center rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50">
+            <Link to="/profile" className="mt-4 inline-flex min-h-[44px] w-full items-center justify-center rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50">
               {isAvailable ? t('Manage availability') : t('List me as a donor')}
             </Link>
           </section>

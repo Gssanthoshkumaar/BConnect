@@ -22,8 +22,8 @@ const initialForm = {
 
 const steps = [
   { title: 'Create account', subtitle: 'Your name and how to sign in' },
-  { title: 'Donor details', subtitle: 'Your blood group helps coordinators find compatible donors' },
-  { title: 'Location', subtitle: 'Your city lets partners find donors near a hospital' },
+  { title: 'Donor details', subtitle: 'Your blood group helps match you with people who need it' },
+  { title: 'Location', subtitle: 'Your city helps people nearby find a donor' },
   { title: 'Review and consent', subtitle: 'Check your details before creating the account' },
 ]
 const TOTAL_STEPS = steps.length

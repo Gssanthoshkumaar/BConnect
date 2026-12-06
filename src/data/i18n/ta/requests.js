@@ -25,6 +25,8 @@ export default {
   'Choose the blood group needed.': 'தேவையான இரத்த வகையைத் தேர்ந்தெடுங்கள்.',
   'Choose 1 to 10 units.': '1 முதல் 10 யூனிட்கள் வரை தேர்ந்தெடுங்கள்.',
   'Choose the city of the hospital.': 'மருத்துவமனை உள்ள நகரத்தைத் தேர்ந்தெடுங்கள்.',
+  'Enter the city of the hospital (2 to 80 characters).': 'மருத்துவமனை உள்ள நகரத்தை உள்ளிடுங்கள் (2 முதல் 80 எழுத்துகள்).',
+  'Other city / type manually': 'வேறு நகரம் / நீங்களே தட்டச்சு செய்யுங்கள்',
   'Choose the date.': 'தேதியைத் தேர்ந்தெடுங்கள்.',
   'Please fix the {count} highlighted fields.': 'குறிக்கப்பட்ட {count} புலங்களைச் சரிசெய்யுங்கள்.',
   'Please fix the highlighted field: {error}': 'குறிக்கப்பட்ட புலத்தைச் சரிசெய்யுங்கள்: {error}',
@@ -46,13 +48,10 @@ export default {
 
   // Find blood and donor entry
   "Choose the patient's blood group to see compatible donors. Donors are listed only if they chose to be, and their contact details stay private until they accept your request.": 'இரத்த வகையைத் தேர்ந்தெடுங்கள். விரும்பியவர்கள் மட்டுமே பட்டியலில்; அவர் ஏற்கும் வரை தொடர்பு விவரங்கள் தனிப்பட்டவை.',
-  'Reviewed donors only': 'பரிசீலிக்கப்பட்டவர்கள் மட்டும்',
-  'Reviewed': 'பரிசீலிக்கப்பட்டது',
   'Request {name}': '{name} — கோரிக்கை',
   'Requested': 'கோரப்பட்டது',
   'You already have an open request with this donor.': 'இந்தக் கொடையாளரிடம் ஏற்கனவே ஒரு கோரிக்கை நடப்பில் உள்ளது.',
   'Try another city or clear the filters. For urgent needs, contact a nearby blood bank directly.': 'வேறு நகரத்தை முயலுங்கள் அல்லது வடிகட்டிகளை நீக்குங்கள். அவசரத் தேவைக்கு அருகிலுள்ள இரத்த வங்கியை நேரடியாகத் தொடர்புகொள்ளுங்கள்.',
-  'Review status': 'பரிசீலனை நிலை',
   'Ask this donor for help': 'இந்தக் கொடையாளரிடம் உதவி கேளுங்கள்',
   'Send a short request. If the donor accepts, you both see each other’s contact details and can chat. Until then, no phone number, address or email is shared.': 'சுருக்கமான கோரிக்கை அனுப்புங்கள். கொடையாளர் ஏற்றால், இருவரும் தொடர்பு விவரங்களைப் பார்த்து உரையாடலாம். அதுவரை எண், முகவரி, மின்னஞ்சல் எதுவும் பகிரப்படாது.',
 
@@ -95,6 +94,7 @@ export default {
 export const INDIRECT = [
   // RequestDonorDialog field errors and summary
   'Choose the blood group needed.', 'Choose 1 to 10 units.', 'Choose the city of the hospital.', 'Choose the date.',
+  'Enter the city of the hospital (2 to 80 characters).',
   'Please fix the {count} highlighted fields.', 'Please fix the highlighted field: {error}',
   // friendlyError() fallback and send_donation_request messages passed on by it
   'The request could not be sent. Try again.',
