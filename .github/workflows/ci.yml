@@ -14,6 +14,7 @@ jobs:
     timeout-minutes: 10
     # 22 = the oldest supported version; 26 = what Vercel builds and runs on.
     strategy:
+      fail-fast: false
       matrix:
         node: [22, 26]
     steps:
