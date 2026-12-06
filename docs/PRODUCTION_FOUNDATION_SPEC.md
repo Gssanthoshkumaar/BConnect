@@ -1,5 +1,7 @@
 # B Connect Production Foundation Specification
 
+> **Historical (August 2026).** Kept for the record; the current design is in PROJECT_REPORT.md and CLAUDE.md.
+
 ## Goal
 
 Make the existing React and Supabase prototype safe to continue toward a verified blood-donation-coordination pilot. This work does not authorise a public launch, live schema deployment, clinical screening, or an external pilot.

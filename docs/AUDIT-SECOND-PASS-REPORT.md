@@ -1,5 +1,7 @@
 # B Connect — Second-Pass Audit Report
 
+> **Historical (24 Nov 2026).** Counts and file names below describe the code at that date; see PROJECT_REPORT.md for the current state.
+
 **Date:** 2026-11-24
 **Scope:** the whole website and codebase after the 2026-11-23 remediation and redesign: front end (React 19 / Vite 6), Supabase migrations and live configuration, deployment headers, assets, tests and dependencies.
 **Method:**

@@ -1,5 +1,7 @@
 # B Connect single-partner pilot design
 
+> **Historical (August 2026).** Superseded on 25 Nov 2026 by person-to-person requests (owner's decision). The hospital tables remain in the database, unused. See PROJECT_REPORT.md.
+
 ## Decision
 
 The first production pilot has one verified hospital or blood-bank partner. It owns the coordinator queue and is the only actor allowed to review a request, assign a donor, confirm a match, fulfil/cancel a request, or release direct contact information. React route guards are presentation only; PostgreSQL RLS and column privileges enforce the boundary.

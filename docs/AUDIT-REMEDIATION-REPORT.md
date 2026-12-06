@@ -1,5 +1,7 @@
 # B Connect — Audit and Remediation Report
 
+> **Historical (23 Nov 2026).** Counts and file names below describe the code at that date.
+
 **Date:** 2026-11-23
 **Scope:** Full source audit of the React/Vite frontend, Supabase migrations, deployment configuration, CI, and dependencies. Every issue below was fixed in this pass and verified by automated tests and/or a real browser session.
 

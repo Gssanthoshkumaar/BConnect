@@ -1,6 +1,6 @@
 # B Connect — Project Report
 
-**Version:** 0.1.0 (pilot) · **Report date:** 2026-11-26 · **Live site:** https://b-connects.vercel.app
+**Version:** 0.1.0 (pilot) · **Report date:** 2026-12-06 · **Live site:** https://b-connects.vercel.app
 **Live database:** Supabase project `kkcwwbcmgvgmywsrvysj` (PostgreSQL 17.12)
 
 ---
@@ -16,7 +16,9 @@ only after acceptance do the two people see each other's name, phone and email
 licensed blood bank or hospital. Donor phone numbers are never published in
 lists. A signed-in member must have a complete donor profile (blood group,
 phone, date of birth, city) before using any donor feature, whether they
-signed up by email or with Google.
+signed up by email or with Google. A small assistant, **B Connect Assist**,
+guides people around the site and answers typed questions with Google Gemini
+through a server function (signed-in members, limited per day).
 
 Objectives:
 
@@ -26,7 +28,7 @@ Objectives:
    the blood bank or hospital on the day, never by the app; limits, blocking
    and reporting curb misuse; paying for blood is banned.
 3. **Privacy** — donors opt in, appear by name, blood group and city, and keep their
-   contact details hidden until a match is approved; everyone can download or
+   contact details hidden until they accept a request; everyone can download or
    erase their own data (DPDP Act 2023).
 4. **Accessibility** — usable by everyone in India: mobile-first, simple
    language, English and Tamil interface, screen-reader and keyboard friendly.
@@ -56,10 +58,12 @@ B Connect is **not an emergency service**; the app points to 112/108 throughout.
 | Browser tests | Playwright | 1.65 |
 | Linting | ESLint (react-hooks, react-refresh) | 9.39 |
 | CI | GitHub Actions | Node 22 |
-| Hosting target | Vercel (static SPA + headers) | — |
+| Server functions | Vercel Node functions (`api/`, code in `server/`): Gemini REST API, Twilio REST API | Node 22 |
+| Hosting target | Vercel (static SPA, two functions, headers) | — |
 
 Runtime: Node.js ≥ 22 for development and CI. The shipped site is static
-files. Runtime dependencies: 7 (React, React DOM, React Router, supabase-js,
+files plus two small serverless functions (no extra npm packages: they use
+`fetch`). Runtime dependencies: 7 (React, React DOM, React Router, supabase-js,
 lucide-react, two font packages); `npm audit`: 0 vulnerabilities.
 
 ## 3. System architecture
@@ -75,14 +79,22 @@ Browser (React SPA)
   │              ──► PostgREST       (tables under RLS; request, contact, chat,
   │                                   block, report, export and delete RPCs)
   │              ──► Realtime        (notifications INSERT for the signed-in user)
+  ├─ B Connect Assist (launcher; panel loaded on first open)
+  │     buttons answered in the browser ─► supabase-js (requests, status)
+  │     typed questions ─► POST /api/chatbot ─► Supabase (session check,
+  │                         consume_ai_quota) ─► Google Gemini
+  │     emergency request ─► send_donation_request ×≤3 ─► POST
+  │                         /api/emergency-notify ─► Supabase (session,
+  │                         request, claim_emergency_alert) ─► Twilio SMS
   ├─ Turnstile ───► challenges.cloudflare.com (only when a site key is set)
   └─ fetch ──────► OpenStreetMap Nominatim (reverse geocode city, optional)
 Supabase Postgres
-  ├─ 17 tables, RLS on all, column-level grants, 39 policies
-  │  (24 access rules + 14 restrictive two-step rules + 1 complete-profile rule)
-  ├─ 28 functions (11 RPCs, 6 access/notify helpers, 11 trigger/helper functions)
-  └─ 8 triggers (directory sync, email binding, verification reset,
-     transition guard, rate limit, timestamps, audit log, application cap)
+  ├─ 18 tables, RLS on all, column-level grants, 40 policies
+  │  (24 access rules + 15 restrictive two-step rules + 1 complete-profile rule)
+  ├─ 31 functions (13 RPCs, 6 access/notify helpers, 12 trigger/helper functions)
+  └─ 9 triggers (directory sync, email binding, verification reset, adult
+     date of birth, transition guard, rate limit, timestamps, audit log,
+     application cap)
 Hospital tables from the earlier model (partners, coordinators, eligibility,
 matches, blood_requests) remain in the database, unused by the app.
 ```
@@ -95,23 +107,30 @@ matches, blood_requests) remain in the database, unused by the app.
 │  ├─ main.jsx, App.jsx, index.css
 │  ├─ pages/          16 route components (Home, FindBlood, RequestBlood, Dashboard, CompleteProfile, …)
 │  ├─ components/     PageShell, AuthCard, AppRoutes, ErrorBoundary, LanguageSwitch,
+│  │                  BrandLogo, Preloader, SplashScreen, ChatBot (launcher),
 │  │                  TwoStepPrompt/Settings, YourDataSettings, CaptchaField, …
+│  │  └─ chat/        B Connect Assist panel and cards (eligibility, emergency,
+│  │                  blood banks, my requests), loaded on first open
 │  ├─ lib/            supabaseClient, useAppData, useLocationSetting, i18n, mfa,
 │  │                  captcha, accountApi, p2pApi, authReturn, profileCompletion,
-│  │                  safeRedirect, utils, validation, …
-│  ├─ data/           partner hospitals, quotes, i18n/ta (Tamil dictionary)
+│  │                  safeRedirect, utils, validation, chatbotApi, chatIntents,
+│  │                  useChatHistory, alertText, …
+│  ├─ data/           hospitals, blood banks, quotes, assistant content and
+│  │                  suggestion ids, i18n/ta (Tamil dictionary)
 │  ├─ assets/auth/    sign-in artwork (AVIF/WebP, 1x/2x; login, register, recovery)
 │  └─ test/           page, form, account, two-step, Tamil and accessibility tests
+├─ api/               chatbot.js, emergency-notify.js (Vercel functions, thin)
+├─ server/            chatbotService, emergencyNotify, supabaseAuth, twilio
 ├─ e2e/               Playwright browser tests + fakeSupabase.js
 ├─ supabase/
-│  ├─ migrations/     13 versioned migrations (source of truth)
+│  ├─ migrations/     14 versioned migrations (source of truth)
 │  ├─ supabase_all_in_one.sql   the final schema in one re-runnable script
 │  └─ legacy-sql/     superseded hand-run helpers (do not run)
 ├─ scripts/           test-db.mjs, test-all-in-one.mjs, verify-migrations.mjs,
 │                     verify-vercel.mjs, check-translations.mjs,
-│                     live-smoke-test.sql, generate_auth_art.py
-├─ public/            optimised logos (WebP/PNG), favicon, robots.txt
-├─ brand/             original artwork and intro video (not shipped)
+│                     live-smoke-test.sql, generate_auth_art.py, make_logo.py
+├─ public/            logo sizes (bc-mark-*.webp/png), favicon, apple-touch icon, robots.txt
+├─ brand/             original logo art (BC-Newlogo.png) and intro video (not shipped)
 ├─ docs/              deployment, operations, audits, plans, prompts
 ├─ config/            deployCheck.mjs (Vercel build guard, shared with checks)
 ├─ .github/workflows/ci.yml   quality job + browser-test job
@@ -119,8 +138,9 @@ matches, blood_requests) remain in the database, unused by the app.
 └─ CLAUDE.md, AGENT.md, PROJECT_REPORT.md, README.md
 ```
 
-About 6,900 lines of application code (JS/JSX, excluding tests) and a
-670-entry Tamil dictionary.
+About 9,400 lines of application code (JS/JSX, excluding tests and the
+Tamil dictionary), about 600 lines of server code, and an 803-entry Tamil
+dictionary.
 
 ## 4. Front end
 
@@ -132,13 +152,19 @@ About 6,900 lines of application code (JS/JSX, excluding tests) and a
   results for a user who has signed out. If the account has an authenticator
   app and the session has not entered its code, nothing loads: the
   "Enter Your Code" screen is shown instead of every page.
+- **Start-up** — a small animated loader (five coloured bars, no background)
+  floats over the page while the session is read from the device. The page
+  frame appears as soon as that is done; the profile is awaited for at most
+  3 seconds (`STARTUP_WAIT_MS`), so a slow Supabase never keeps people on a
+  blank screen. Pages render only after start-up settles, so early clicks
+  are not lost.
 - **Navigation** — laptops: header (logo, tagline, city, language, Request
   blood, alerts bell, account menu), grey nav row, emergency strip, footer.
   Phones: a 56px header, a one-line emergency strip with just 112 and 108,
   an icon-only bottom bar with a raised Request button, and a footer with the
   links in a two-column grid. Every page sets its own tab title.
 - **Pages** — Home (blood-group search), Find blood (compatibility counts,
-  filters, a Request button on every donor), Request blood (pick up to 3
+  city filter, a Request button on every donor), Request blood (pick up to 3
   compatible donors), Dashboard (requests sent and received), Notifications
   (one row per person, filter chips: All, Requests, Accepted, Declined,
   Messages, General), Conversation `/messages/:personId` (request cards,
@@ -154,6 +180,23 @@ About 6,900 lines of application code (JS/JSX, excluding tests) and a
   which asks for those plus country/state, the optional "list me" box and the
   terms box, with the same rules as email sign-up (18+), then returns to the
   page the person wanted. Privacy, Terms, Safety and Settings stay open.
+- **B Connect Assist** — a round button at the bottom right (above the bottom
+  bar on phones). It is hidden while a two-step code is needed, and on
+  phones on the Request blood and conversation pages, where it would cover
+  the form. `ChatBot.jsx` is only the launcher; the panel and its cards
+  download on first open. The welcome screen offers up to four actions
+  that suit the page and the person (sign in, finish profile, eligibility,
+  request blood, my requests, blood banks, "how do I…" guides). Buttons and
+  plain "how do I…" questions are answered in the browser from
+  `chatbotContent.js` at no cost; anything else goes to `/api/chatbot` with
+  the language, the page name and at most the last 4 turns. Answers come back
+  as plain text with up to 2 suggestion buttons from a fixed list. Cards:
+  eligibility check (NBTC rules, guidance only), nearby blood banks,
+  emergency request (blood group, city, hospital, units, urgency → a
+  person-to-person request to up to 3 compatible available donors, same city
+  first; then the optional coordinator SMS), and the status of your
+  requests. Chat history is kept per account on the device (40 messages) and
+  deleted at sign-out. English and Tamil.
 - **Sign-in errors** — when Supabase returns from Google or an email link
   with `?error=…`, `authReturn.js` takes it out of the address bar and the
   login page says "Sign-in did not finish…" (or that the link expired).
@@ -167,18 +210,23 @@ About 6,900 lines of application code (JS/JSX, excluding tests) and a
   without scrolling.
 - **Languages** — `t()` from `useT()` wraps every visible string; English text
   is the key, Tamil lives in `src/data/i18n/ta/` (common, auth, browse,
-  account) and is downloaded only when chosen (about 20 KB gzipped).
+  account, requests, chat, assistant) and is downloaded only when chosen
+  (about 27 KB gzipped).
   `npm run check:i18n` fails on missing or unused entries. By the owner's
   choice, the sign-in pages (`<EnglishOnly>`), the header tagline and city
   picker, the home badge and the footer stay in English. Tamil text is kept
   short (one line for buttons); a native-speaker review is pending.
+- **Logo** — the "BC" blood-drop-in-hand mark from `brand/BC-Newlogo.png`,
+  shipped as 48/96/192 px WebP (header), a 192 px PNG (alert icon), a 32 px
+  favicon and a 180 px home-screen icon, all made by `scripts/make_logo.py`.
 - **Design system** — Tailwind tokens: brand red (`#DF1827`), neutral greys,
   paper/field colours for the sign-in card, Inter and Source Serif 4,
   `short`/`tiny` screens for short laptop and phone windows; Tamil gets taller
   lines and wrapping headings through `:lang(ta)` rules.
 - **Performance** — route-level code splitting and vendor chunks. Main
-  bundle 56.8 KB (18.4 KB gzipped); React 69 KB, Supabase 60 KB, Router 14 KB
-  gzipped (cached separately); CSS 8.7 KB gzipped.
+  bundle 61.1 KB (19.9 KB gzipped); React 69 KB, Supabase 60 KB, Router 14 KB
+  gzipped (cached separately); CSS 10.2 KB gzipped; the assistant panel
+  41 KB (13.9 KB gzipped) only when opened.
 
 ## 5. Back end and database (Supabase)
 
@@ -191,10 +239,11 @@ About 6,900 lines of application code (JS/JSX, excluding tests) and a
 | `blood_requests` *(legacy, unused)* | Emergency requests with status workflow | Requester + two-step-verified partner coordinators read; coordinators update workflow columns |
 | `notifications` | In-app alerts | Own alerts; may mark read |
 | `donation_history` | Donation records | Own records, read-only |
-| `donation_requests` | Person-to-person requests (requester, donor, need, status) | The two people, read-only; changed only by RPCs |
+| `donation_requests` | Person-to-person requests (requester, donor, need, status; `alerted_at` = when an SMS went out) | The two people, read-only; changed only by RPCs |
 | `donation_messages` | Chat for accepted requests | The two people, read-only; written by `send_donation_message` |
 | `user_blocks` | Who blocked whom | Own blocks, read-only; written by `set_user_block` |
 | `abuse_reports` | Reports of misuse | Own reports, read-only; written by `report_user` |
+| `ai_usage` | AI questions per member per India day | None; only `consume_ai_quota` reads or writes it |
 | `pilot_organizations` *(legacy, unused)* | Partner hospitals / blood banks | Verified partners, read-only |
 | `organization_applications` *(legacy, unused)* | Applications to become a partner | Own applications; insert form fields only |
 | `coordinator_memberships` *(legacy, unused)* | Which users coordinate which partner | Own memberships, read-only |
@@ -223,6 +272,8 @@ session. `donor_directory` has one more restrictive policy,
 | `get_donation_contacts(uuid)` | RPC (authenticated) | The other person's name, phone, email, city, address (if shared) — accepted requests only |
 | `send_donation_message(uuid, text)` | RPC (authenticated) | Accepted requests only, ≤1000 characters, ≤20 per minute; alerts the other person |
 | `set_user_block(uuid, bool)` / `report_user(uuid, uuid, text)` | RPC (authenticated) | Block (closes open requests) / report misuse |
+| `consume_ai_quota(int)` | RPC (authenticated, called by `/api/chatbot`) | Sign-in + two-step check; adds one to today's count (India date) and returns false once the daily limit is reached |
+| `claim_emergency_alert(uuid)` | RPC (authenticated, called by `/api/emergency-notify`) | True only for the caller's own `PENDING` request under 15 minutes old, with no SMS from that member in the last hour; stamps `alerted_at` |
 | `p2p_caller()`, `p2p_is_blocked()`, `p2p_notify()` | Helpers (not callable) | Sign-in + two-step + complete-profile check, block check, typed alerts |
 | `profile_is_complete()` | Access helper | True once the caller's profile has a valid blood group, phone, date of birth and city |
 | `directory_display_name(text, uuid)` | Helper (not callable by anon) | The directory label: the name with whitespace normalised, or "Donor 1a2b3c4d" |
@@ -237,6 +288,7 @@ session. `donor_directory` has one more restrictive policy,
 | `stamp_blood_request_times` | Trigger | Stage timestamps from the database clock |
 | `audit_blood_request_change` | Trigger | Writes `request_audit_log` |
 | `limit_pending_organization_applications` | Trigger | Max 3 pending applications, race-safe |
+| `enforce_adult_date_of_birth` | Trigger | Date of birth must give an age of 18–100 (India date); empty allowed (error 23514) |
 | `handle_new_user` | Optional hook | Not attached; never invents a blood group |
 
 Request status workflow: `DRAFT → REVIEWED → MATCHED → CONFIRMED → FULFILLED`,
@@ -244,8 +296,9 @@ with `CANCELLED` possible from any non-final state (legacy `OPEN` → `REVIEWED`
 
 ### Configuration
 
-- Schema source: `supabase/migrations/` (13 files), all applied live and recorded
-  in `supabase_migrations.schema_migrations` (7–13 on 25–26 Nov 2026;
+- Schema source: `supabase/migrations/` (14 files), all applied live and recorded
+  in `supabase_migrations.schema_migrations` (14 on 6 Dec 2026: AI quota, SMS
+  claim, adults only; 7–13 on 25–26 Nov 2026;
   9 fixes security-review findings: blocks cannot be detected, reports name
   only your own requests, contacts and chat close 7 days after the need;
   10 shows directory names as first name + last initial; 11 treats tabs and
@@ -259,7 +312,9 @@ with `CANCELLED` possible from any non-final state (legacy `OPEN` → `REVIEWED`
   URL `https://b-connects.vercel.app`, redirects for it and localhost.
 - Data: all test accounts and rows deleted on 26 Nov 2026 in one transaction
   (4 accounts, 4 profiles, 3 listings, 2 requests, 11 messages, 15 alerts);
-  schema, policies, functions and migration history kept.
+  schema, policies, functions and migration history kept. An agent test
+  account ("Claude", created by the owner on 6 Dec 2026) is set to
+  Unavailable so it never appears in Find blood.
 
 ## 6. API endpoints and integrations
 
@@ -273,9 +328,15 @@ with `CANCELLED` possible from any non-final state (legacy `OPEN` → `REVIEWED`
 | Supabase Realtime | channel `user-notifications-<uid>`, `INSERT` on `notifications` filtered by `user_id` | Live alerts, badge, chat refresh |
 | Cloudflare Turnstile | `challenges.cloudflare.com/turnstile/v0/api.js` (explicit render, interaction-only) | Log-in, sign-up, forgot password (only with a site key) |
 | OpenStreetMap Nominatim | `GET /reverse?format=json&lat&lon&zoom=12` | Optional "use my city" (only the city name is kept, on the device) |
+| `POST /api/chatbot` | Body `{ message ≤800, language, page, history ≤4 turns / 2,000 chars }`, `Authorization: Bearer <session>`; returns `{ answer, suggestions[≤2] }` | B Connect Assist, typed questions |
+| `POST /api/emergency-notify` | Body `{ bloodGroup, city, hospitalName, units }`, `Authorization: Bearer <session>`; returns `{ ok, sms: { sent, reason? } }` | B Connect Assist, after an emergency request |
+| Google Gemini | `POST …/v1beta/models/<GEMINI_MODEL>:generateContent` (`x-goog-api-key`, JSON schema answer, 300 output tokens, 10 s timeout) | `server/chatbotService.js` |
+| Twilio | `POST /2010-04-01/Accounts/<sid>/Messages.json` (10 s timeout) | `server/twilio.js` |
 
-There is no custom backend server; privileged operations run server-side with
-the service role (operator tooling, not part of this repository).
+There is no custom backend server beyond these two functions. They hold the
+Gemini and Twilio keys, check the caller's session with Supabase Auth, and
+call the database as that member with the anon key — no service-role key is
+used anywhere in this repository.
 
 ## 7. Authentication and authorisation
 
@@ -286,7 +347,7 @@ the service role (operator tooling, not part of this repository).
   account with the same verified email), optional Turnstile bot check. **Two-step verification** with an authenticator app: set up in
   Settings (QR code or key), asked for at every log-in, required for
   coordinators. Sign-out falls back to a local sign-out when offline.
-- **Authorisation** — Postgres row-level security on all 14 tables,
+- **Authorisation** — Postgres row-level security on all 18 tables,
   column-level grants for the `authenticated` role, no table access for
   `anon`. Coordinator rights come from `coordinator_memberships`
   (server-provisioned) and need an `aal2` session. Accounts with two-step get
@@ -322,13 +383,24 @@ the service role (operator tooling, not part of this repository).
   `frame-ancestors 'none'`), HSTS, `X-Content-Type-Options`,
   `X-Frame-Options`, `Referrer-Policy`, `Cross-Origin-Opener-Policy`,
   `Permissions-Policy`.
-- Secrets: only the public anon key is used; `.env` is git-ignored.
+- Server functions: session required (`401` without one); input validated
+  against allowlists (suggestion ids, page names, blood groups, lengths);
+  limits per IP and per member, plus the database quota and SMS claim; the
+  SMS text is built from the stored request, not from the browser's body; the
+  app never adds profile or contact details to what Gemini sees, and the
+  system instruction forbids inventing blood banks, phone numbers or donor
+  details.
+- Adults only, in the database: a date of birth under 18 or over 100 is
+  refused by a trigger (the form checks it too).
+- Secrets: the browser has only the public anon key; `GEMINI_API_KEY` and
+  `TWILIO_*` exist only in Vercel and the git-ignored `.env`. The build and
+  `npm run verify:vercel` fail if a `VITE_` variable holds such a secret.
 
 ## 9. Major features
 
 | Feature | Highlights |
 | --- | --- |
-| Find blood | Red-cell compatibility, "can help" counts per group, city and partner-reviewed filters, local-first ordering, paging |
+| Find blood | Red-cell compatibility, "can help" counts per group, city filter, local-first ordering, paging |
 | Ask a donor | Request button on donor cards; Request blood page for up to 3 donors; IST deadline; per-donor results |
 | Accept / decline | One tap for the donor; the requester is told to try another donor if declined |
 | Contacts and chat | Tap-to-call, email, address if shared; live chat; block and report |
@@ -340,6 +412,9 @@ the service role (operator tooling, not part of this repository).
 | Your data | JSON download of everything held; self-service account deletion with safety checks |
 | English / தமிழ் | One-tap switch in the header and Settings, saved on the device, Tamil loaded on demand |
 | Help and safety | Blood-compatibility guide, NBTC eligibility, 112/108 |
+| B Connect Assist | Page-aware help, eligibility check, blood banks, emergency request to up to 3 donors, request status, "how do I…" answers, Gemini for typed questions (60 a day), English and Tamil |
+| Emergency SMS (optional) | Coordinator SMS through Twilio after an assistant emergency request; one per member per hour |
+| Fast start | Floating loader, no white screen, usable within 3 seconds |
 | Sign-in experience | Card with original pointillist artwork, soft blended background, floating labels, working Google button, clear message when sign-in fails |
 
 ## 10. Environment variables and configuration
@@ -349,10 +424,14 @@ the service role (operator tooling, not part of this repository).
 | `VITE_SUPABASE_URL` | Yes | `https://<project-ref>.supabase.co` |
 | `VITE_SUPABASE_ANON_KEY` | Yes | Public anon/publishable key (RLS-protected) |
 | `VITE_TURNSTILE_SITE_KEY` | No | Cloudflare Turnstile site key; turns on the bot check |
+| `GEMINI_API_KEY` | No (server only) | Google AI Studio key; without it typed questions get a short "not available" reply |
+| `GEMINI_MODEL` | No (server only) | Gemini model name; set one your key can use |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`, `TWILIO_COORDINATOR_PHONE` | No (server only) | Emergency SMS to the on-call coordinator |
 
 Set them in `.env` for local development (copy `.env.example`) and in the
 hosting provider for production. **Never** use the service-role key in the
-front end. Set the Turnstile site key in Vercel **before** adding its secret
+front end, and never give a server-only value a `VITE_` prefix (Vite would
+publish it). Set the Turnstile site key in Vercel **before** adding its secret
 key in Supabase (Authentication → Attack Protection), or every sign-in fails.
 Other configuration: Supabase Auth URL configuration (Site URL and
 `https://<domain>/**`), the Google provider (Client ID + Secret from a Google
@@ -362,19 +441,19 @@ Cloud "Web application" client whose redirect URI is
 
 ## 11. Testing procedures and results
 
-| Suite | Command | Result (2026-11-26) |
+| Suite | Command | Result (2026-12-06) |
 | --- | --- | --- |
 | Lint | `npm run lint` | Clean |
-| Translations | `npm run check:i18n` | 464 translated strings, 670 Tamil entries, none missing or unused |
-| Unit, component, accessibility | `npm run test:run` | 144 / 144 passing (24 files) |
-| Migration structure | `npm run verify:migrations` | 13 / 13 verified |
-| Vercel configuration | `npm run verify:vercel` | 24 / 24 checks |
-| Database behaviour (migrations) | `npm run test:db` | 180 / 180 checks passing, allowed and denied cases as real users |
-| Single-file schema parity | `npm run test:all-in-one` | Identical in 10 catalog areas; re-runnable; 156 / 156 DB checks on it |
+| Translations | `npm run check:i18n` | 543 translated strings, 803 Tamil entries, none missing or unused |
+| Unit, component, server, accessibility | `npm run test:run` | 249 / 249 passing (34 files) |
+| Migration structure | `npm run verify:migrations` | 14 / 14 verified |
+| Vercel configuration | `npm run verify:vercel` | 28 / 28 checks |
+| Database behaviour (migrations) | `npm run test:db` | 219 / 219 checks passing, allowed and denied cases as real users |
+| Single-file schema parity | `npm run test:all-in-one` | Identical in 10 catalog areas; re-runnable; 193 / 193 DB checks on it |
 | Build | `npm run build` | Passing |
-| Browser (end to end) | `npm run test:e2e` | 28 / 28 passing (14 flows × laptop 1280×610 and phone 375×667), fake Supabase |
+| Browser (end to end) | `npm run test:e2e` | 28 / 28 passing (14 flows × laptop 1280×610 and phone 375×667), fake Supabase. The "donor accepts" flow sometimes fails on a heavily loaded machine (timing); it passes on a normal run |
 | Dependency audit | `npm audit` | 0 vulnerabilities |
-| Live smoke test | `scripts/live-smoke-test.sql` | 34 / 34 PASS on the live project after migration 13 and again after the data reset (26 Nov 2026), rolled back, no data left |
+| Live smoke test | `scripts/live-smoke-test.sql` | 36 / 36 PASS on the live project after migration 14 (6 Dec 2026), rolled back, no data left |
 
 The browser tests cover: home and emergency numbers, protected-route
 redirect, registration validation, forgot password, the Tamil switch (and the
@@ -383,7 +462,10 @@ two-step code, asking a donor from Find blood, a donor accepting then
 calling and chatting, no page wider than a phone in Tamil, data download
 plus account deletion, a failed Google sign-in landing on the login page
 with a message, and a Google account being sent to "Complete your profile"
-(also from the home page) and returning after saving.
+(also from the home page) and returning after saving. The assistant is
+covered by component tests (launcher, panel, cards, intents, history,
+contract between browser and server) and by server tests with a fake
+`fetch` (session, validation, limits, quota, SMS claim and ordering).
 
 CI (`.github/workflows/ci.yml`) runs two jobs on every pull request and every
 push to `main`: **quality** (lint, translations, tests, migration and Vercel
@@ -404,12 +486,13 @@ report is uploaded when a test fails).
    the framework (Vite), `npm ci`, `npm run build`, output `dist`, SPA routing
    (missing `/assets/*` return 404), caching and security headers. Add the
    environment variables for Production and Preview. On Vercel the build fails
-   with a clear message if the Supabase ones are missing or do not match the
-   CSP host. Node 22.x/24.x (`engines`). Full guide: `docs/DEPLOY-VERCEL.md`.
+   with a clear message if the Supabase ones are missing, do not match the
+   CSP host, or a secret has a `VITE_` name. For the assistant and SMS, add
+   the server-only variables (apply migration 14 first) and redeploy. Node 22.x/24.x (`engines`). Full guide: `docs/DEPLOY-VERCEL.md`.
    Note: the GitHub repository is linked to the owner's Vercel project on the
    Hobby plan, which only deploys commits by its own members.
-4. **Pilot gate** — provision one verified partner and its coordinators
-   server-side before inviting real users (see `docs/OPERATIONS.md`).
+4. **Before inviting real users** — add a support contact, get the Tamil
+   reviewed, and connect error monitoring (see `docs/OPERATIONS.md`).
 
 ## 13. Known limitations and future improvements
 
@@ -417,15 +500,21 @@ Limitations:
 - Person-to-person contact carries risks (harassment, payment offers): limits,
   blocking and reporting exist, but reports are reviewed by hand.
 - CAPTCHA off until Turnstile keys are added.
-- The 18+ rule is checked by the form; the database checks only that a date
-  of birth is present.
+- No support contact yet, although some pages mention "B Connect support".
+- B Connect Assist: the per-minute limits live in memory per function
+  instance (the daily limit is in the database); answers are general
+  guidance and can be wrong, so the panel points to blood banks and 112/108
+  for anything urgent; the default model name in the code is unverified, so
+  `GEMINI_MODEL` should be set. AI answers are off until `GEMINI_API_KEY` is
+  added in Vercel.
 - Google's consent screen shows the Supabase address
   (`kkcwwbcmgvgmywsrvysj.supabase.co`); a custom auth domain is a paid add-on.
 - Tamil translations need a native-speaker review; Hindi not started.
 - Email-confirmation round trip has not been tested with a real inbox.
 - The donor directory is loaded to the browser (paged, up to 10,000 rows) and
   filtered there; fine for the pilot, not for national scale.
-- Alerts are in-app only (no SMS, WhatsApp or push yet).
+- Alerts to members are in-app only (no SMS, WhatsApp or push); the only SMS
+  goes to the on-call coordinator, and only once Twilio is configured.
 - Supabase Free plan: no point-in-time recovery; projects pause when idle.
 
 Future improvements:
@@ -434,7 +523,9 @@ Future improvements:
 - Server-side directory search and counts.
 - SMS/WhatsApp/push notifications via Edge Functions; donation-interval reminders.
 - Phone OTP sign-in; Hindi translation; installable PWA.
-- Error monitoring (e.g. Sentry), uptime checks, privacy-friendly analytics.
+- Error monitoring (e.g. Sentry) for the front end and the two functions,
+  uptime checks, privacy-friendly analytics.
+- A usage view for the AI (`ai_usage`) to tune the daily limit and cost.
 
 Done on 24 Nov 2026 (see `docs/IMPROVEMENT-PLAN.md`): Tamil interface with a
 language switch; DPDP Act account deletion and data export; Cloudflare
@@ -450,3 +541,13 @@ replaced by a confirmation; Google sign-in live, with a clear message when it
 fails and a database-enforced "Complete your profile" step (13); deployment
 to https://b-connects.vercel.app; all test data removed from the live
 project.
+
+Done on 6 Dec 2026: B Connect Assist (renamed and redesigned, page-aware
+guidance, panel loaded on demand, per-account history cleared at sign-out);
+Gemini only through a signed-in server function with caching, a JSON answer
+schema and small token budgets; a database daily quota, a one-SMS-per-hour
+claim and an 18+ date-of-birth rule (migration 14, applied live, smoke test
+36 / 36); the emergency SMS endpoint now checks the session and the stored
+request; a floating start-up loader capped at 3 seconds; the new "BC" logo
+everywhere; the "Reviewed" filter and badges removed; tagline "Blood
+donation, connected"; `npm audit` at 0.

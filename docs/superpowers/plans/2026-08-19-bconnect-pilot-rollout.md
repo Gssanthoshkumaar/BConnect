@@ -1,5 +1,7 @@
 # B Connect Pilot Rollout Implementation Plan
 
+> **Historical plan (August 2026)**, kept for the record. The hospital-partner model it describes was replaced by person-to-person requests on 25 Nov 2026.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Deliver and verify the code-controlled portions of a secure one-partner B Connect pilot, while preserving owner-controlled database and clinical-operation gates.

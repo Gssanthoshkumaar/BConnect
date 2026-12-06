@@ -2,20 +2,21 @@
 
 B Connect is a static single-page app (Vite + React) that talks directly to
 Supabase, so Vercel mostly builds it and serves the files; two small serverless
-functions in `api/` run the AI assistant and the optional SMS alert. Everything Vercel
+functions in `api/` (code in `server/`) run B Connect Assist's AI answers and the
+optional SMS alert. Everything Vercel
 needs is already in the repository:
 
 | File | What it sets up |
 | --- | --- |
-| `vercel.json` | Framework (Vite), `npm ci`, `npm run build`, output `dist`; SPA routing (every page serves `index.html`, but missing `/assets/*` files return 404 and `/api/*` goes to the serverless functions); a 15-second limit for `api/*.js`; caching (hashed assets 1 year, logos 7 days); security headers (CSP, HSTS, X-Frame-Options, Referrer-Policy, Permissions-Policy, COOP) |
+| `vercel.json` | Framework (Vite), `npm ci`, `npm run build`, output `dist`; SPA routing (every page serves `index.html`, but missing `/assets/*` files return 404 and `/api/*` goes to the serverless functions); a 25-second limit for `api/*.js`; caching (hashed assets 1 year, logos and icons 7 days); security headers (CSP, HSTS, X-Frame-Options, Referrer-Policy, Permissions-Policy, COOP) |
 | `.vercelignore` | Leaves docs, SQL, scripts, tests and brand originals out of the deployment upload |
 | `package.json` → `engines.node` | Node 22.x or 24.x for the build |
 | `vite.config.js` | On Vercel, **stops the build** if the Supabase variables are missing or do not match the CSP; adds a `preconnect` to Supabase for a faster first load |
 
 ## 1. Before you start
 
-- The Supabase database is ready (all six migrations are applied to project
-  `kkcwwbcmgvgmywsrvysj`). For a brand-new Supabase project, run
+- The Supabase database is ready (all 14 migrations are applied to project
+  `kkcwwbcmgvgmywsrvysj`; the AI and SMS functions need migration 14). For a brand-new Supabase project, run
   `supabase/supabase_all_in_one.sql` in its SQL Editor first.
 - You have the project's **URL** and **anon (publishable) key** from
   Supabase → Project Settings → API. Never use the `service_role` key.
@@ -64,8 +65,8 @@ named `VITE_*` contains `GEMINI`, `TWILIO`, `SERVICE_ROLE` or `SECRET`.
 
 | Name | Value |
 | --- | --- |
-| `GEMINI_API_KEY` | Google AI Studio API key for the Smart AI Blood Assistant |
-| `GEMINI_MODEL` | optional: Gemini model name; leave unset to use the default in `server/chatbotService.js` |
+| `GEMINI_API_KEY` | Google AI Studio API key for B Connect Assist |
+| `GEMINI_MODEL` | Gemini model name your key can use (recommended; the fallback default in `server/chatbotService.js` has not been checked against a live key) |
 | `TWILIO_ACCOUNT_SID` | optional: Twilio account SID (emergency SMS) |
 | `TWILIO_AUTH_TOKEN` | optional: Twilio auth token |
 | `TWILIO_PHONE_NUMBER` | optional: the Twilio number SMS are sent from |
@@ -74,18 +75,28 @@ named `VITE_*` contains `GEMINI`, `TWILIO`, `SERVICE_ROLE` or `SECRET`.
 These are not build-time values, but Vercel only gives new values to new
 deployments, so **redeploy after adding or changing them**.
 
-- **Without `GEMINI_API_KEY`** the assistant still works in *offline guide
-  mode*: it answers with a fixed message and the quick actions (eligibility
-  check, app help, emergency request, blood banks), and no AI call is made.
+- **Without `GEMINI_API_KEY`** B Connect Assist still works: its buttons
+  (eligibility check, blood banks, emergency request, my requests, "how do
+  I…" answers, open a page) run in the browser, and a typed question gets a
+  short "I can't answer typed questions just now" reply. No AI call is made.
 - **AI answers need a signed-in member.** `/api/chatbot` checks the caller's
-  Supabase session (with the anon key) and answers `401` without one. Each
-  account may ask 8 questions a minute and 60 a day, each IP 30 a minute
-  (in memory, per function instance), and common first questions are cached
-  for 6 hours, so repeats cost nothing.
-- **Without the Twilio variables** emergency requests still work; only the
-  coordinator SMS is skipped. An SMS is sent only for a signed-in member who
-  has just sent a matching request, at most 3 an hour per account.
-- Both functions are limited to 15 seconds (`functions` in `vercel.json`),
+  Supabase session (with the anon key) and answers `401` without one. Limits:
+  120 calls a minute per IP, 8 questions a minute per account (both in memory,
+  per function instance), and **60 questions a day per account, counted in the
+  database** (`consume_ai_quota`, migration 14) so every instance shares it.
+  Only a question that really calls Gemini is counted; repeated common
+  questions are answered from a 6-hour cache. If the quota function is
+  missing or fails, the function answers `503`, so apply migration 14 before
+  adding the key.
+- **Cost controls.** Each call sends a short system instruction, at most the
+  last 4 turns (2,000 characters), and asks for a small JSON answer
+  (300 output tokens), with a 10-second timeout.
+- **Without the Twilio variables** emergency requests still reach donors; only
+  the coordinator SMS is skipped. An SMS is sent only for a signed-in member
+  whose own request is still waiting and was made in the last 15 minutes, at
+  most one per member per hour (`claim_emergency_alert`, migration 14). The
+  text is built from the stored request, never from what the browser sends.
+- Both functions are limited to 25 seconds (`functions` in `vercel.json`),
   and `/api/*` is never rewritten to `index.html`.
 
 > Using a different Supabase project? Change both `connect-src` entries in
@@ -102,7 +113,7 @@ other branch or pull request gets its own preview URL.
 
 In Supabase → **Authentication → URL Configuration**:
 
-1. **Site URL:** your production address, e.g. `https://b-connect.vercel.app`
+1. **Site URL:** your production address, e.g. `https://b-connects.vercel.app`
    or your custom domain.
 2. **Redirect URLs:** add
    - `https://<your-domain>/**`
@@ -128,6 +139,9 @@ instructions. HTTPS is automatic. Then update the Supabase Site URL (step 5).
   `content-security-policy`, `strict-transport-security` and
   `x-frame-options: DENY`.
 - Browser console on the production URL should be free of CSP errors.
+- Open B Connect Assist (the round button at the bottom right): its buttons
+  should answer at once. With `GEMINI_API_KEY` set, sign in and type a
+  question; the Vercel function log shows any error.
 - Optional: run Lighthouse (expected: Performance 90+, Accessibility 100).
 
 ## Notes

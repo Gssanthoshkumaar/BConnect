@@ -1,5 +1,7 @@
 # B Connect Product Roadmap Checklist
 
+> **Historical (August 2026).** This checklist was written for the hospital-partner model. On 25 Nov 2026 the owner switched B Connect to person-to-person requests, and the work moved to `main`; the hardened branch mentioned below (`codex/bconnect-production-foundation`) is merged into `main`. For the current state and open items see PROJECT_REPORT.md §13 and docs/OPERATIONS.md ("Before inviting real users").
+
 This checklist is the release gate for B Connect. A checked item has source or hosted evidence; an unchecked item is not a launch claim.
 
 ## Current delivery boundary

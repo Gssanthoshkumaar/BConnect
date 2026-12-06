@@ -1,5 +1,7 @@
 # B-Connect Website Audit
 
+> **Historical.** All findings were fixed on 23 Nov 2026 (see docs/AUDIT-REMEDIATION-REPORT.md).
+
 ## The most important findings
 
 The read-only review found **16 actionable issues**. The most urgent are: blood-request submissions send a `required_date` field that the maintained database migrations do not define or grant; registration defaults can submit an invalid blood group (`O++`); and donor distance filtering uses a distance value that the app does not load. A legacy SQL helper could also allow forged notifications **if it was applied**—the local source does not prove that the live database has this policy.

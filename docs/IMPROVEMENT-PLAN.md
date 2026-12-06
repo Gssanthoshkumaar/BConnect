@@ -1,5 +1,7 @@
 # B Connect — improvement plan (items 6–10 of the 24 Nov 2026 review)
 
+> **Done (24 Nov 2026).** Every item in this plan shipped; later work is listed in PROJECT_REPORT.md §13.
+
 Work is done in this order, one step at a time. Each step ends with lint,
 tests and the database tests passing before the next begins.
 

@@ -13,8 +13,9 @@ procedure. If the two ever disagree, the stricter rule wins.
 2. **The database is the authority.** UI checks are for usability; every rule
    that matters (who can read, write, change status, how often) is enforced by
    RLS, grants, triggers or `SECURITY DEFINER` functions.
-3. **No secrets in the repository.** Only the public anon key is used by the
-   app, and it lives in `.env` (git-ignored) or hosting settings.
+3. **No secrets in the repository.** The browser uses only the public anon
+   key. The server functions' keys (`GEMINI_API_KEY`, `TWILIO_*`) live only in
+   `.env` (git-ignored) and Vercel's settings, never with a `VITE_` prefix.
 4. **Ask before outward-facing actions:** applying SQL to the live Supabase
    project, changing Supabase Auth or dashboard settings, pushing to GitHub,
    or deploying. Approval for one action does not cover the next.
@@ -72,7 +73,8 @@ procedure. If the two ever disagree, the stricter rule wins.
 | Schema parity | PGlite | `scripts/test-all-in-one.mjs` | Single file == migrations, re-runnable |
 | Translations | Node | `scripts/check-translations.mjs` | Every `t('…')` has Tamil; nothing unused |
 | Browser (end to end) | Playwright | `e2e/*.spec.js` | Real flows on the production build at 1280×610 and 375×667, fake Supabase |
-| Live (read-only) | SQL editor | `scripts/live-smoke-test.sql` | Ends in ROLLBACK; 34 checks |
+| Server functions | Vitest (node) | `src/test/chatbotService.test.js`, `emergencyNotify.test.js`, `chatContract.test.js` | Auth, validation, limits, quota/claim RPCs, fake `fetch` only |
+| Live (read-only) | SQL editor | `scripts/live-smoke-test.sql` | Ends in ROLLBACK; 36 checks |
 
 Rules for tests:
 - Mock `../lib/supabaseClient.js` and `../lib/authProviders.js`; tests must
@@ -129,15 +131,28 @@ Rules for tests:
 
 - The live Supabase project is shared with real users: read-only queries are
   fine for diagnosis; anything that writes needs approval.
-- Google sign-in is disabled in Supabase until the owner adds an OAuth client;
-  `GoogleButton` checks `/auth/v1/settings` and explains this.
+- Google sign-in is on (OAuth client "B Connect web"); `GoogleButton` still
+  checks `/auth/v1/settings` when clicked and explains the problem if the
+  provider has been turned off.
 - Since 2026-11-25 requests are person to person (owner's decision): no
   hospital approval. The hospital tables and `create_pilot_request` remain in
   the database but nothing in the app uses them.
 - `brand/` holds original artwork (not shipped); `public/` must stay small.
-- All 13 migrations are applied live (7–13 on 2026-11-25/26 through the
-  dashboard SQL editor, recorded in `supabase_migrations.schema_migrations`;
-  live smoke test 34 / 34). New migrations still need the owner's approval.
+- All 14 migrations are applied live (7–13 on 2026-11-25/26, 14 on
+  2026-12-06, through the dashboard SQL editor, recorded in
+  `supabase_migrations.schema_migrations`; live smoke test 36 / 36). New
+  migrations still need the owner's approval.
+- B Connect Assist: `ChatBot.jsx` is only the launcher; the panel
+  (`components/chat/`) loads on first open. Buttons are answered in the
+  browser (`chatIntents.js`, `chatbotContent.js`); only typed questions call
+  `/api/chatbot`. Keep it that way: every Gemini call costs money. New
+  suggestion ids go in `src/data/chatbotSuggestions.js` (the server accepts
+  only those). Never put profile or contact details into a prompt.
+- The live Supabase dashboard session in the built-in browser expires often;
+  if the SQL editor asks to sign in again, ask the owner rather than retrying.
+- A test account "Claude" exists on the live project for agent testing; it
+  is set to Unavailable so it never shows in Find blood. Never type its
+  password: the owner signs in.
 - The GitHub repo is linked to the owner's Vercel project (Hobby plan), which
   only deploys commits by its own members; see `docs/DEPLOY-VERCEL.md`.
 - The owner decides the language rules: sign-in pages, the header tagline and
