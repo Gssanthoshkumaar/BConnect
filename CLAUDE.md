@@ -67,7 +67,7 @@ There is no TypeScript; ESLint is the static check.
   `GEMINI_MODEL`; server-only names, never `VITE_`). Daily limit in the DB
   (`consume_ai_quota`); SMS via `api/emergency-notify.js` + `claim_emergency_alert`.
   Never send phone/contact details in a request message or to the model.
-- `supabase/migrations/` the only schema source of truth (15 files; 1–14 live).
+- `supabase/migrations/` the only schema source of truth (15 files; all live).
   Hospital tables unused. `supabase_all_in_one.sql` = same final schema in one
   file. `supabase/legacy-sql/` is superseded — never run or extend it.
 - `scripts/` DB test harness, migration verifier, all-in-one equivalence test,

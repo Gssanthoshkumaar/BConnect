@@ -138,13 +138,12 @@ Rules for tests:
   hospital approval. The hospital tables and `create_pilot_request` remain in
   the database but nothing in the app uses them.
 - `brand/` holds original artwork (not shipped); `public/` must stay small.
-- All 14 migrations are applied live (7–13 on 2026-11-25/26, 14 on
-  2026-12-06, through the dashboard SQL editor, recorded in
-  `supabase_migrations.schema_migrations`; live smoke test 36 / 36). New
-  migrations still need the owner's approval. Migration 15 (encrypted phone
-  and address; key in Supabase Vault) is written but NOT applied yet. Deploy
-  the code first, then apply it; afterwards the owner backs up the key
-  (docs/OPERATIONS.md). Never read or print the key yourself.
+- All 15 migrations are applied live (7–13 on 2026-11-25/26, 14 on
+  2026-12-06, 15 on 2026-12-07, through the dashboard SQL editor, recorded in
+  `supabase_migrations.schema_migrations`; live smoke test 37 / 37). New
+  migrations still need the owner's approval. Migration 15 encrypts phone and
+  address (key `bconnect_contact_key` in Supabase Vault; the owner keeps an
+  offline copy). Never read or print the key yourself.
 - B Connect Assist: `ChatBot.jsx` is only the launcher; the panel
   (`components/chat/`) loads on first open. Buttons are answered in the
   browser (`chatIntents.js`, `chatbotContent.js`); only typed questions call

@@ -97,7 +97,7 @@ Supabase Postgres
   │  date of birth, phone and address encryption, transition guard, rate
   │  limit, timestamps, audit log, application cap)
   └─ phone and address stored encrypted (pgcrypto AES-256, key in Supabase
-     Vault; migration 15, awaiting approval)
+     Vault; migration 15, applied 7 Dec 2026)
 Hospital tables from the earlier model (partners, coordinators, eligibility,
 matches, blood_requests) remain in the database, unused by the app.
 ```
@@ -302,8 +302,9 @@ with `CANCELLED` possible from any non-final state (legacy `OPEN` → `REVIEWED`
 
 ### Configuration
 
-- Schema source: `supabase/migrations/` (15 files; 1–14 applied live, 15 awaiting the owner's approval), recorded
-  in `supabase_migrations.schema_migrations` (14 on 6 Dec 2026: AI quota, SMS
+- Schema source: `supabase/migrations/` (15 files), all applied live and recorded
+  in `supabase_migrations.schema_migrations` (15 on 7 Dec 2026: encrypted
+  phone and address; 14 on 6 Dec 2026: AI quota, SMS
   claim, adults only; 7–13 on 25–26 Nov 2026;
   9 fixes security-review findings: blocks cannot be detected, reports name
   only your own requests, contacts and chat close 7 days after the need;
@@ -463,7 +464,7 @@ Cloud "Web application" client whose redirect URI is
 | Build | `npm run build` | Passing |
 | Browser (end to end) | `npm run test:e2e` | 28 / 28 passing (14 flows × laptop 1280×610 and phone 375×667), fake Supabase. The "donor accepts" flow sometimes fails on a heavily loaded machine (timing); it passes on a normal run |
 | Dependency audit | `npm audit` | 0 vulnerabilities |
-| Live smoke test | `scripts/live-smoke-test.sql` | 36 / 36 PASS on the live project after migration 14 (6 Dec 2026), rolled back, no data left |
+| Live smoke test | `scripts/live-smoke-test.sql` | 37 / 37 PASS on the live project after migration 15 (7 Dec 2026), rolled back, no data left |
 
 The browser tests cover: home and emergency numbers, protected-route
 redirect, registration validation, forgot password, the Tamil switch (and the
@@ -566,4 +567,5 @@ Done on 7 Dec 2026: phone numbers and addresses encrypted in the database
 (migration 15: AES-256 with a key made inside Supabase Vault, encrypting
 triggers, write-only columns, `get_my_contact_details()`, the plain phone
 removed from sign-up metadata). Tested in PGlite with real pgcrypto (241
-database checks) and the browser suite; not yet applied to the live project.
+database checks) and the browser suite; deployed first, then applied live on
+7 Dec 2026 (all 4 profiles encrypted, smoke test 37 / 37, nothing left behind).

@@ -13,7 +13,7 @@ Last updated 2026-12-07. Live project: Supabase `kkcwwbcmgvgmywsrvysj`
 ## Database deployment
 
 1. Every change is a new file in `supabase/migrations/` (see CLAUDE.md, "Database change workflow"). Run `npm run test:db` and `npm run test:all-in-one` first; they apply the migrations to an in-memory Postgres and check the RLS, grants and RPCs as real users.
-2. Migrations 1–14 are applied to the live project and recorded in `supabase_migrations.schema_migrations`: 1–5 on 2026-11-23, 6 on 2026-11-24, 7–13 on 2026-11-25/26, 14 on 2026-12-06. **Migration 15 (encrypted phone and address) is written and tested but not yet applied**; it waits for the owner's approval.
+2. All 15 migrations are applied to the live project and recorded in `supabase_migrations.schema_migrations`: 1–5 on 2026-11-23, 6 on 2026-11-24, 7–13 on 2026-11-25/26, 14 on 2026-12-06, 15 on 2026-12-07.
 3. Apply only with the owner's approval, either with `supabase link --project-ref kkcwwbcmgvgmywsrvysj` + `supabase db push`, or by pasting the file into the dashboard SQL editor wrapped in `begin; … commit;` together with an insert into `supabase_migrations.schema_migrations` (version, name, statements). The editor warns about a "destructive operation" whenever a file drops and recreates a policy or trigger; that is expected for these re-runnable files.
 4. Then run the live smoke test (below) and check Supabase → Advisors (Security and Performance).
 5. Never run the scripts in `supabase/legacy-sql/`.
@@ -46,7 +46,7 @@ Directory names (10–12: the person's full name, whitespace normalised, cut at 
 
 Smoke checks 35–36 cover it.
 
-### Migration 15: phone numbers and addresses encrypted (written 2026-12-07, not yet applied)
+### Migration 15: phone numbers and addresses encrypted (applied 2026-12-07)
 
 `20261207100000_encrypt_contact_details.sql`:
 
@@ -67,7 +67,7 @@ Legacy note: `contact_releases.requester_phone` / `donor_phone` (old hospital mo
 
 ## Live smoke test
 
-After any migration, paste `scripts/live-smoke-test.sql` into the Supabase SQL editor and run it. It creates throwaway users inside one transaction that ends in `ROLLBACK` (nothing is kept) and records PASS/FAIL for **37 checks** (37 needs migration 15). Last run: 2026-12-06, **36 / 36 PASS** (before check 37 existed), and afterwards 0 test users and 0 test organisations on the live project.
+After any migration, paste `scripts/live-smoke-test.sql` into the Supabase SQL editor and run it. It creates throwaway users inside one transaction that ends in `ROLLBACK` (nothing is kept) and records PASS/FAIL for **37 checks** (37 needs migration 15). Last run: 2026-12-07 after migration 15, **37 / 37 PASS**, and afterwards 0 test users and 0 test organisations on the live project.
 
 The dashboard shows only the result of the last statement. To see every check in one message, replace the final `select name, current_setting(…)` with a `do` block that gathers the same values with `string_agg` and ends in `raise exception 'SMOKE RESULTS: %', …;`. The exception also rolls everything back.
 
