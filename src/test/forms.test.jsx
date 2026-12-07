@@ -293,6 +293,41 @@ describe('profile editing', () => {
     expect(screen.getByRole('button', { name: 'Edit profile' })).toBeTruthy()
   })
 
+  // Regression: if get_my_contact_details failed at load, the page knew no
+  // address, and saving any other change sent address_line1 = null, which
+  // clears the encrypted address in the database.
+  it('does not send the address when the person did not change it, even if it was never loaded', async () => {
+    const user = userEvent.setup()
+    const setProfile = vi.fn()
+    renderWithAuth(<ProfilePage />, { auth: makeAuth({ setProfile, profile: { ...makeAuth().profile, address_line1: null } }) })
+    await user.click(screen.getByRole('button', { name: 'Edit profile' }))
+    await user.type(screen.getByLabelText(/private notes/i), 'Weekends')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    await waitFor(() => expect(setProfile).toHaveBeenCalled())
+    expect(mocks.update.payload).toMatchObject({ additional_info: 'Weekends' })
+    expect(mocks.update.payload).not.toHaveProperty('address_line1')
+    expect(mocks.update.payload).not.toHaveProperty('phone_number')
+  })
+
+  it('clears the address when the person empties a field that showed it', async () => {
+    const user = userEvent.setup()
+    renderWithAuth(<ProfilePage />, { auth: makeAuth({ setProfile: vi.fn(), profile: { ...makeAuth().profile, address_line1: '12 Temple Street' } }) })
+    await user.click(screen.getByRole('button', { name: 'Edit profile' }))
+    await user.clear(screen.getByLabelText(/address line 1/i))
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(mocks.update.payload).toMatchObject({ address_line1: null }))
+  })
+
+  it('sends a newly typed address', async () => {
+    const user = userEvent.setup()
+    renderWithAuth(<ProfilePage />, { auth: makeAuth({ setProfile: vi.fn(), profile: { ...makeAuth().profile, address_line1: null } }) })
+    await user.click(screen.getByRole('button', { name: 'Edit profile' }))
+    await user.type(screen.getByLabelText(/address line 1/i), '4 Lake Road')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(mocks.update.payload).toMatchObject({ address_line1: '4 Lake Road' }))
+  })
+
   it('keeps the form open and says nothing was saved when the write fails', async () => {
     mocks.update.result = () => ({ data: null, error: { message: 'Failed to fetch' } })
     vi.spyOn(console, 'error').mockImplementation(() => {})

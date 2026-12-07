@@ -592,6 +592,11 @@ mine2.rows[0]?.phone_number === P2_PHONE && mine2.rows[0]?.address_line1 === nul
 await asUser(P2, () => db.query(`update public.profiles set address_line1 = '  9 Lake Road ' where id = '${P2}'`))
 const mine3 = await asUser(P2, () => db.query(`select * from public.get_my_contact_details()`))
 mine3.rows[0]?.address_line1 === '9 Lake Road' && mine3.rows[0]?.phone_number === P2_PHONE ? ok('a new address is encrypted and trimmed') : fail('a new address is encrypted and trimmed', JSON.stringify(mine3.rows))
+// The Profile page relies on this: a save that leaves address_line1 out (the
+// person did not change it) must keep the stored address and phone.
+await asUser(P2, () => db.query(`update public.profiles set city = 'Chennai', additional_info = 'Weekends' where id = '${P2}'`))
+const mine4 = await asUser(P2, () => db.query(`select * from public.get_my_contact_details()`))
+mine4.rows[0]?.address_line1 === '9 Lake Road' && mine4.rows[0]?.phone_number === P2_PHONE ? ok('an update without the address keeps it') : fail('an update without the address keeps it', JSON.stringify(mine4.rows))
 await expectError('an over-long phone is refused', () => asUser(P2, () => db.query(`update public.profiles set phone_number = '+91980000000000000000123' where id = '${P2}'`)), /valid phone number/)
 await expectError('anonymous cannot read contact details', () => asAnon(() => db.query(`select * from public.get_my_contact_details()`)), /permission denied/)
 await expectError('members cannot decrypt directly', () => asUser(P2, () => db.query(`select public.contact_decrypt(null)`)), /permission denied/)

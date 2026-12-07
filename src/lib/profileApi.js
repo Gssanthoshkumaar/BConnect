@@ -24,3 +24,17 @@ export async function withContactDetails(row, fallback = {}, client = supabase) 
     return { ...row, phone_number: fallback?.phone_number ?? '', address_line1: fallback?.address_line1 ?? null }
   }
 }
+
+/**
+ * The address part of a profile update: empty unless the person changed it.
+ *
+ * Any write that names address_line1 re-encrypts it, and null or '' clears
+ * the stored address. When get_my_contact_details() fails, the page knows no
+ * address and the form starts empty, so always sending the field would wipe
+ * a real address the person never touched.
+ */
+export function addressChange(savedAddress, draftAddress) {
+  const before = (savedAddress || '').trim()
+  const after = (draftAddress || '').trim()
+  return before === after ? {} : { address_line1: after || null }
+}

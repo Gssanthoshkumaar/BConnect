@@ -2,7 +2,7 @@ import { useContext, useEffect, useRef, useState } from 'react'
 import { AuthContext } from '../lib/auth'
 import { supabase, isSupabaseConfigured } from '../lib/supabaseClient'
 import { PROFILE_COLUMNS, friendlyError, locateCity } from '../lib/utils'
-import { withContactDetails } from '../lib/profileApi'
+import { addressChange, withContactDetails } from '../lib/profileApi'
 import { validateProfileEdit } from '../lib/validation'
 import Toast from '../components/Toast'
 import { citiesFor, statesFor } from '../lib/locationData'
@@ -127,7 +127,7 @@ export default function ProfilePage() {
     try {
       await persist({
         additional_info: draft.bio.trim() || null,
-        address_line1: draft.addressLine1.trim() || null,
+        ...addressChange(profile?.address_line1, draft.addressLine1),
         city: draft.city.trim(),
         state: draft.state.trim(),
         country: draft.country.trim(),

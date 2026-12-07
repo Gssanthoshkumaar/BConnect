@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('./supabaseClient.js', () => ({ supabase: {}, isSupabaseConfigured: true }))
 
-const { withContactDetails } = await import('./profileApi.js')
+const { addressChange, withContactDetails } = await import('./profileApi.js')
 const row = { id: 'u1', full_name: 'Asha K', city: 'Chennai' }
 const client = (result) => ({ rpc: vi.fn(async () => result) })
 
@@ -40,5 +40,25 @@ describe('withContactDetails (phone and address are stored encrypted)', () => {
   it('never asks the profiles table for the phone or address columns', async () => {
     const { PROFILE_COLUMNS } = await import('./utils.js')
     expect(PROFILE_COLUMNS).not.toMatch(/phone_number|address_line1|_enc/)
+  })
+})
+
+// Regression: writing address_line1 = null clears the encrypted address, and a
+// failed contact load leaves the form empty, so a save must not send it unasked.
+describe('addressChange (only a changed address is written)', () => {
+  it('sends nothing when the address is unchanged, including when it was never loaded', () => {
+    expect(addressChange('12 Temple Street', '12 Temple Street')).toEqual({})
+    expect(addressChange('12 Temple Street', '  12 Temple Street ')).toEqual({})
+    expect(addressChange(null, '')).toEqual({})
+    expect(addressChange(undefined, '   ')).toEqual({})
+  })
+
+  it('sends a new or edited address, trimmed', () => {
+    expect(addressChange(null, ' 4 Lake Road ')).toEqual({ address_line1: '4 Lake Road' })
+    expect(addressChange('12 Temple Street', '14 Temple Street')).toEqual({ address_line1: '14 Temple Street' })
+  })
+
+  it('sends null only when the person cleared an address they could see', () => {
+    expect(addressChange('12 Temple Street', '')).toEqual({ address_line1: null })
   })
 })
