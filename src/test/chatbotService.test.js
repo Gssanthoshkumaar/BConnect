@@ -129,7 +129,7 @@ describe('AI assistant endpoint', () => {
     expect(sent.systemInstruction.parts[0].text).toMatch(/112/)
     expect(sent.systemInstruction.parts[0].text).toMatch(/3 months \(men\) or 4 months \(women\)/)
     expect(sent.systemInstruction.parts[0].text).not.toMatch(/56 days/)
-    expect(sent.generationConfig).toMatchObject({ maxOutputTokens: 300, temperature: 0.3, responseMimeType: 'application/json' })
+    expect(sent.generationConfig).toMatchObject({ maxOutputTokens: 320, temperature: 0.3, responseMimeType: 'application/json' })
     expect(Object.keys(sent.generationConfig).sort()).toEqual(['maxOutputTokens', 'responseMimeType', 'responseSchema', 'temperature'])
     expect(sent.generationConfig.responseSchema.required).toEqual(['answer'])
     expect(sent.generationConfig.responseSchema.properties.suggestions.items.enum).toContain('eligibility')
@@ -155,6 +155,40 @@ describe('AI assistant endpoint', () => {
     net = fakeNetwork({ gemini: () => geminiText(JSON.stringify({ answer: 'OK', suggestions: ['find_donors', 'open_evil_link', 'find_donors', 'blood_banks', 'eligibility', 'how_to_use'] })) })
     const result = await ask({ message: 'Ids?' }, { n: net })
     expect(result.body).toEqual({ answer: 'OK', suggestions: ['find_donors', 'blood_banks'] })
+  })
+
+  it('passes on a safety level and an action only when they are valid', async () => {
+    net = fakeNetwork({ gemini: () => geminiText(JSON.stringify({
+      answer: 'Please ask a doctor first.',
+      suggestions: ['blood_banks'],
+      safety: 'doctor',
+      action: { id: 'find_donors', bloodGroup: 'A+', city: 'Madurai' },
+    })) })
+    const good = await ask({ message: 'Can I donate on blood thinners?' }, { n: net })
+    expect(good.body).toEqual({
+      answer: 'Please ask a doctor first.',
+      suggestions: ['blood_banks'],
+      safety: 'doctor',
+      action: { id: 'find_donors', bloodGroup: 'A+', city: 'Madurai' },
+    })
+
+    // Unknown levels, unknown actions and odd values are dropped, never passed on.
+    net = fakeNetwork({ gemini: () => geminiText(JSON.stringify({
+      answer: 'OK.',
+      suggestions: [],
+      safety: 'panic',
+      action: { id: 'delete_account', bloodGroup: 'Z+', city: 'https://evil.example' },
+    })) })
+    const odd = await ask({ message: 'Odd reply?' }, { n: net })
+    expect(odd.body).toEqual({ answer: 'OK.', suggestions: [] })
+
+    net = fakeNetwork({ gemini: () => geminiText(JSON.stringify({
+      answer: 'Here you go.',
+      suggestions: [],
+      action: { id: 'emergency_request', bloodGroup: 'Z+', city: '<script>' },
+    })) })
+    const partial = await ask({ message: 'Partial action?' }, { n: net })
+    expect(partial.body.action).toEqual({ id: 'emergency_request', bloodGroup: '', city: '' })
   })
 
   it('never shows raw model output that is not valid JSON', async () => {
@@ -229,13 +263,15 @@ describe('page context and writing style', () => {
     expect(en).toMatch(/3 months \(men\) or 4 months \(women\)/)
     expect(en).toMatch(/blood bank doctor decides/)
     expect(en).toMatch(/Never reveal or ask for anyone's personal data/)
-    expect(en).toMatch(/2 to 4 short sentences/)
+    expect(en).toMatch(/1 to 3 short sentences, under 50 words/)
+    expect(en).toMatch(/set "safety" to "doctor"/)
+    expect(en).toMatch(/call 108 or 112 now and set "safety" to "emergency"/)
     expect(en).toMatch(/At most one bold phrase/)
     expect(en).toMatch(/"Certainly"/)
     expect(en).toMatch(/up to 2 useful next steps/)
     expect(en).not.toMatch(/The user is on/)
     expect(systemInstruction('ta', 'dashboard')).toMatch(/Answer in Tamil\.[\s\S]*The user is on the Dashboard page\.$/)
-    expect(en.length).toBeLessThan(1800)
+    expect(en.length).toBeLessThan(2100)
   })
 })
 

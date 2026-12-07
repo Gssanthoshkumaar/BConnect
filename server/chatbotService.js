@@ -1,5 +1,5 @@
 import process from 'node:process'
-import { CHAT_PAGES, MAX_SUGGESTIONS, SUGGESTION_IDS, cleanSuggestionIds } from '../src/data/chatbotSuggestions.js'
+import { ACTION_IDS, CHAT_PAGES, MAX_SUGGESTIONS, SAFETY_LEVELS, SUGGESTION_IDS, cleanAction, cleanSafety, cleanSuggestionIds } from '../src/data/chatbotSuggestions.js'
 import { bearerToken, getSupabaseUser, supabaseConfig, callUserRpc } from './supabaseAuth.js'
 
 /**
@@ -99,18 +99,21 @@ function cacheKey(language, page, message) {
   return `${language}:${page || '-'}:${text}`
 }
 
+// A stored copy, so a caller changing its answer cannot change the cache.
+const copyReply = (body) => ({ ...body, suggestions: [...body.suggestions], ...(body.action ? { action: { ...body.action } } : {}) })
+
 function cacheGet(key, now) {
   const entry = answerCache.get(key)
   if (!entry) return null
   answerCache.delete(key)
   if (entry.expires <= now) return null
   answerCache.set(key, entry)
-  return { answer: entry.body.answer, suggestions: [...entry.body.suggestions] }
+  return copyReply(entry.body)
 }
 
 function cacheSet(key, body, now) {
   answerCache.delete(key)
-  answerCache.set(key, { body: { answer: body.answer, suggestions: [...body.suggestions] }, expires: now + CACHE_TTL_MS })
+  answerCache.set(key, { body: copyReply(body), expires: now + CACHE_TTL_MS })
   while (answerCache.size > CACHE_MAX) answerCache.delete(answerCache.keys().next().value)
 }
 
@@ -185,7 +188,7 @@ export function buildContents(history, message) {
 const DEFAULT_MODEL = 'gemini-3.8-flash'
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models'
 const GEMINI_TIMEOUT_MS = 10_000
-const MAX_ANSWER_CHARS = 2000
+const MAX_ANSWER_CHARS = 1200
 
 const DEFAULT_SUGGESTION_IDS = ['eligibility', 'find_donors']
 const OFFLINE_SUGGESTION_IDS = ['eligibility', 'blood_banks']
@@ -212,15 +215,16 @@ const PAGE_NAMES = {
 
 export function systemInstruction(language, page = null) {
   return [
-    'You are B Connect Assist, the helper inside B Connect, a blood donation app for India. Members find compatible donors by blood group and city (Find blood), send a request directly to up to 3 donors (Request blood) and follow replies in Dashboard and Notifications. Contact details and chat open only after a donor accepts. The donation itself happens at a licensed blood bank or hospital.',
+    'You are B Connect Assist, the helper inside B Connect, a blood donation app for India. Members find compatible donors by blood group and city (Find blood), send a request directly to as many donors as they need (Request blood) and follow replies in Dashboard and Notifications. Contact details and chat open only after a donor accepts. The donation itself happens at a licensed blood bank or hospital.',
     'Rules:',
     '- Give general information only. Never promise that someone can donate; the blood bank doctor decides at screening.',
     '- Usual guidance in India: age 18 to 65, weight at least 45 kg, haemoglobin at least 12.5 g/dL, gap between whole-blood donations 3 months (men) or 4 months (women), feeling well on the day.',
     '- Never invent blood banks, hospitals, phone numbers, stock levels or donor details. Never reveal or ask for anyone\'s personal data.',
-    '- In an emergency, tell the user to call 112 (or 108 for an ambulance) first.',
-    '- Style: write like a kind person, in 2 to 4 short sentences and plain words. No headings, and no lists unless the user needs steps. At most one bold phrase. Do not start with "Certainly", "Of course" or "Great question".',
+    '- Any illness, symptom, medicine, pregnancy, surgery or other health risk: say briefly that a doctor or the blood bank\'s doctor must decide, and set "safety" to "doctor". Someone in danger now (chest pain, heavy bleeding, fainting, an accident): tell them to call 108 or 112 now and set "safety" to "emergency".',
+    '- Style: like a kind friend texting. 1 to 3 short sentences, under 50 words, plain words. No headings or lists unless the user asks for steps. At most one bold phrase. Do not start with "Certainly", "Of course" or "Great question".',
     `- ${TEXT[language].language}`,
     `- "suggestions": up to ${MAX_SUGGESTIONS} useful next steps, only from: ${SUGGESTION_IDS.join(', ')}.`,
+    `- "action": only when the user wants to find donors or ask donors for blood: {"id": one of ${ACTION_IDS.join(', ')}, "bloodGroup" and "city" only if the user said them}. The app shows it as a button.`,
     ...(PAGE_NAMES[page] ? [`The user is on the ${PAGE_NAMES[page]} page.`] : []),
   ].join('\n')
 }
@@ -230,6 +234,16 @@ const RESPONSE_SCHEMA = {
   properties: {
     answer: { type: 'STRING' },
     suggestions: { type: 'ARRAY', items: { type: 'STRING', enum: SUGGESTION_IDS } },
+    safety: { type: 'STRING', enum: ['none', ...SAFETY_LEVELS] },
+    action: {
+      type: 'OBJECT',
+      properties: {
+        id: { type: 'STRING', enum: ACTION_IDS },
+        bloodGroup: { type: 'STRING', enum: ['O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-'] },
+        city: { type: 'STRING' },
+      },
+      required: ['id'],
+    },
   },
   required: ['answer'],
 }
@@ -256,7 +270,12 @@ export function parseGeminiReply(data) {
   }
   const answer = typeof parsed?.answer === 'string' ? parsed.answer.trim() : ''
   if (!answer) return null
-  return { answer: answer.slice(0, MAX_ANSWER_CHARS), suggestions: cleanSuggestionIds(parsed.suggestions) }
+  const reply = { answer: answer.slice(0, MAX_ANSWER_CHARS), suggestions: cleanSuggestionIds(parsed.suggestions) }
+  const safety = cleanSafety(parsed.safety)
+  const action = cleanAction(parsed.action)
+  if (safety) reply.safety = safety
+  if (action) reply.action = action
+  return reply
 }
 
 function hasGeminiKey(env) {
@@ -297,7 +316,7 @@ export async function generateChatReply({ message, language, history = [], page 
         contents: buildContents(history, message),
         generationConfig: {
           temperature: 0.3,
-          maxOutputTokens: 300,
+          maxOutputTokens: 320,
           responseMimeType: 'application/json',
           responseSchema: RESPONSE_SCHEMA,
         },

@@ -77,18 +77,34 @@ describe('request blood page', () => {
     expect(names.join()).not.toMatch(/Donor Five|Asha K/)
   })
 
-  it('lets you choose at most 3 donors and disables donors you already asked', async () => {
+  // Regression: asking more than one or two donors for the same patient was refused.
+  it('lets you choose any number of donors, or all of them, but not donors you already asked', async () => {
     const user = userEvent.setup()
     const requests = [{ id: 'r1', requester_id: 'user-1', donor_id: 'd4', status: 'PENDING', created_at: '2026-11-24T10:00:00Z' }]
     renderWithAuth(<RequestBloodPage />, { auth: makeAuth({ donors: [...donors, { id: 'd6', name: 'Donor Six', blood_group: 'O+', city: 'Chennai', availability: 'Available', verified: false }], requests }), route: '/request-blood' })
     await user.click(screen.getByRole('radio', { name: 'A+' }))
     expect(screen.getByRole('checkbox', { name: /Donor Four/ }).disabled).toBe(true)
     expect(screen.getByRole('button', { name: 'Request selected donors' }).disabled).toBe(true)
-    for (const name of ['Donor One', 'Donor Two', 'Donor Three']) await user.click(screen.getByRole('checkbox', { name: new RegExp(name) }))
-    expect(screen.getByRole('checkbox', { name: /Donor Six/ }).disabled).toBe(true)
-    expect(screen.getByText(/3 of 3 chosen\. That is the most/)).toBeTruthy()
+    for (const name of ['Donor One', 'Donor Two', 'Donor Three', 'Donor Six']) await user.click(screen.getByRole('checkbox', { name: new RegExp(name) }))
+    expect(screen.getByText('4 chosen')).toBeTruthy()
     await user.click(screen.getByRole('checkbox', { name: /Donor One/ }))
-    expect(screen.getByRole('checkbox', { name: /Donor Six/ }).disabled).toBe(false)
+    await user.click(screen.getByRole('button', { name: 'Choose all (4)' }))
+    expect(screen.getAllByRole('checkbox').filter((box) => box.checked)).toHaveLength(4)
+    expect(screen.getByRole('checkbox', { name: /Donor Four/ }).checked).toBe(false)
+    await user.click(screen.getByRole('button', { name: 'Clear choice' }))
+    expect(screen.getAllByRole('checkbox').filter((box) => box.checked)).toHaveLength(0)
+  })
+
+  it('stops the choice at 30 requests waiting for an answer', async () => {
+    const user = userEvent.setup()
+    // 28 requests already wait, so 2 more can go out.
+    const requests = Array.from({ length: 28 }, (_, i) => ({ id: `w${i}`, requester_id: 'user-1', donor_id: `other-${i}`, status: 'PENDING', created_at: '2026-11-24T10:00:00Z' }))
+    renderWithAuth(<RequestBloodPage />, { auth: makeAuth({ donors, requests }), route: '/request-blood' })
+    await user.click(screen.getByRole('radio', { name: 'A+' }))
+    await user.click(screen.getByRole('button', { name: 'Choose all (2)' }))
+    expect(screen.getAllByRole('checkbox').filter((box) => box.checked)).toHaveLength(2)
+    expect(screen.getByText('2 chosen. Up to 30 requests can wait for an answer at once.')).toBeTruthy()
+    expect(screen.getAllByRole('checkbox').filter((box) => !box.checked).every((box) => box.disabled)).toBe(true)
   })
 
   it('opens the dialog with the chosen blood group and refuses an incomplete form', async () => {
@@ -139,6 +155,39 @@ describe('request blood page', () => {
     expect(status.textContent).toMatch(/Request sent to Donor Three/)
     expect(within(dialog).getByRole('link', { name: 'Open alerts' }).getAttribute('href')).toBe('/notifications')
     expect(refreshRequests).toHaveBeenCalled()
+  })
+
+  it('sends to many donors with progress and sums up the result', async () => {
+    const many = Array.from({ length: 6 }, (_, i) => ({ id: `m${i}`, name: `Many ${i}`, blood_group: 'A+', city: 'Chennai', availability: 'Available', verified: false }))
+    const user = userEvent.setup()
+    renderWithAuth(<RequestBloodPage />, { auth: makeAuth({ donors: many }), route: '/request-blood' })
+    await user.click(screen.getByRole('radio', { name: 'A+' }))
+    await user.click(screen.getByRole('button', { name: 'Choose all (6)' }))
+    await user.click(screen.getByRole('button', { name: 'Request selected donors' }))
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).getByText('To: Many 0, Many 1, Many 2, Many 3 and 2 more')).toBeTruthy()
+    await fillDialog(user, dialog)
+    await user.click(within(dialog).getByRole('button', { name: 'Send 6 requests' }))
+    await waitFor(() => expect(mocks.rpc).toHaveBeenCalledTimes(6))
+    expect(new Set(mocks.rpc.mock.calls.map(([, args]) => args.p_idempotency_key)).size).toBe(6)
+    expect((await within(dialog).findByRole('status')).textContent).toMatch(/Requests sent to 6 donors/)
+  })
+
+  // Regression: today with the default 12:00 PM, picked in the afternoon, said "next 30 days".
+  it('says plainly when the chosen time has already passed', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date('2026-12-07T11:30:00Z') }) // 5 PM in India
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      const dialog = await chooseDonors(user, ['Donor Two'])
+      await user.selectOptions(within(dialog).getByLabelText('City'), 'Chennai')
+      await user.selectOptions(within(dialog).getByLabelText('Hospital / blood bank'), 'Rajiv Gandhi Government General Hospital')
+      fireEvent.change(within(dialog).getByLabelText('Date needed'), { target: { value: '2026-12-07' } })
+      await user.click(within(dialog).getByRole('button', { name: 'Send request' }))
+      expect(within(dialog).getByRole('alert').textContent).toMatch(/That time has already passed\. Choose a later time\./)
+      expect(mocks.rpc).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('reports each donor and retries only the failed one with the same key', async () => {

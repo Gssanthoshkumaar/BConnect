@@ -119,6 +119,8 @@ if (ALL_IN_ONE) {
   await expectOk('AI quota, alert and adult-check migration is re-runnable', async () => db.exec(await read('supabase/migrations/20261206100000_ai_quota_alerts_adult_check.sql')))
   await expectOk('contact encryption migration applies', async () => db.exec(await read('supabase/migrations/20261207100000_encrypt_contact_details.sql')))
   await expectOk('contact encryption migration is re-runnable', async () => db.exec(await read('supabase/migrations/20261207100000_encrypt_contact_details.sql')))
+  await expectOk('more-requests migration applies', async () => db.exec(await read('supabase/migrations/20261208100000_more_requests_at_once.sql')))
+  await expectOk('more-requests migration is re-runnable', async () => db.exec(await read('supabase/migrations/20261208100000_more_requests_at_once.sql')))
 }
 const unindexed = await db.query(`select c.conrelid::regclass::text as tbl, a.attname as col from pg_constraint c
   join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
@@ -427,13 +429,27 @@ await expectError('a blocked person cannot tell they were blocked', () => send(P
 await expectError('the blocker is told how to undo the block', () => send(P2, P1), /You have blocked this person/)
 await expectOk('donor unblocks', () => asUser(P2, () => db.query(`select public.set_user_block('${P1}', false)`)))
 
-for (const donor of DONORS.slice(0, 3)) await send(P1, donor)
+// A member can ask many donors at once (migration 16): 30 waiting, 50 a day.
+const BULK = Array.from({ length: 30 }, (_, i) => `b0b0b0b0-0000-4000-8000-${String(i + 1).padStart(12, '0')}`)
+for (const [i, id] of BULK.entries()) {
+  const email = `bulk-${i}@example.test`
+  await db.exec(`insert into auth.users (id, email) values ('${id}', '${email}')`)
+  await asUser(id, () => db.query(`insert into public.profiles (id, email, full_name, phone_number, date_of_birth, blood_group, city, availability) values ('${id}', '${email}', 'Bulk Donor ${i}', '+91977${id.slice(-7)}', '1994-05-05', 'O+', 'Chennai', 'Available')`))
+}
+const countOf = async (where) => Number((await db.query(`select count(*)::int as n from public.donation_requests where requester_id = '${P1}' and ${where}`)).rows[0].n)
+await expectOk('two donors asked back to back', async () => { await send(P1, DONORS[0]); return send(P1, DONORS[1]) })
 await expectError('deletion waits while a person-to-person request is open', () => asUser(DONORS[0], () => db.query(`select public.delete_my_account()`)), /still waiting or accepted/)
-await expectError('at most 3 requests waiting at once', () => send(P1, DONORS[3]), /waiting for an answer/)
-await expectOk('requester cancels a waiting request', () => asUser(P1, () => db.query(`select public.cancel_donation_request((select id from public.donation_requests where requester_id = '${P1}' and donor_id = '${DONORS[0]}'))`)))
-await expectOk('a fifth request today is still allowed', () => send(P1, DONORS[3]))
-await asUser(P1, () => db.query(`select public.cancel_donation_request((select id from public.donation_requests where requester_id = '${P1}' and donor_id = '${DONORS[1]}'))`))
-await expectError('daily request limit enforced', () => send(P1, DONORS[0]), /Too many requests today/)
+const targets = [...DONORS, ...BULK]
+let nextTarget = 2
+while (await countOf(`status = 'PENDING'`) < 30) await send(P1, targets[nextTarget++])
+await countOf(`status = 'PENDING'`) === 30 ? ok('30 requests can wait for an answer at once') : fail('30 requests can wait for an answer at once', await countOf(`status = 'PENDING'`))
+await expectError('at most 30 requests waiting at once', () => send(P1, targets[nextTarget]), /waiting for an answer/)
+await expectOk('requester cancels a waiting request', () => asUser(P1, () => db.query(`select public.cancel_donation_request((select id from public.donation_requests where requester_id = '${P1}' and donor_id = '${DONORS[0]}' and status = 'PENDING'))`)))
+await expectOk('after a cancel, another donor can be asked', () => send(P1, targets[nextTarget]))
+await asUser(P1, () => db.query(`select public.cancel_donation_request(id) from public.donation_requests where requester_id = '${P1}' and status = 'PENDING'`))
+let dayCount = 0
+while (await countOf(`created_at > now() - interval '24 hours'`) < 50) await send(P1, targets[dayCount++])
+await expectError('at most 50 requests a day', () => send(P1, targets[dayCount]), /Too many requests today/)
 
 await db.exec(`insert into auth.users (id, email) values ('${'a1a1a1a1-0000-4000-8000-000000000009'}', 'nine@p2p.test')`)
 await db.exec(`insert into auth.mfa_factors (user_id, status) values ('${P3}', 'verified')`)

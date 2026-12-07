@@ -83,7 +83,7 @@ Browser (React SPA)
   │     buttons answered in the browser ─► supabase-js (requests, status)
   │     typed questions ─► POST /api/chatbot ─► Supabase (session check,
   │                         consume_ai_quota) ─► Google Gemini
-  │     emergency request ─► send_donation_request ×≤3 ─► POST
+  │     request (confirmed) ─► send_donation_request ×≤5 ─► POST
   │                         /api/emergency-notify ─► Supabase (session,
   │                         request, claim_emergency_alert) ─► Twilio SMS
   ├─ Turnstile ───► challenges.cloudflare.com (only when a site key is set)
@@ -112,8 +112,8 @@ matches, blood_requests) remain in the database, unused by the app.
 │  ├─ components/     PageShell, AuthCard, AppRoutes, ErrorBoundary, LanguageSwitch,
 │  │                  BrandLogo, Preloader, SplashScreen, ChatBot (launcher),
 │  │                  TwoStepPrompt/Settings, YourDataSettings, CaptchaField, …
-│  │  └─ chat/        B Connect Assist panel and cards (eligibility, emergency,
-│  │                  blood banks, my requests), loaded on first open
+│  │  └─ chat/        B Connect Assist panel and cards (request check, how-to
+│  │                  guide, safety note, blood banks, my requests), on first open
 │  ├─ lib/            supabaseClient, useAppData, useLocationSetting, i18n, mfa,
 │  │                  captcha, accountApi, p2pApi, authReturn, profileCompletion,
 │  │                  safeRedirect, utils, validation, chatbotApi, chatIntents,
@@ -189,17 +189,23 @@ dictionary.
   the form. `ChatBot.jsx` is only the launcher; the panel and its cards
   download on first open. The welcome screen offers up to four actions
   that suit the page and the person (sign in, finish profile, eligibility,
-  request blood, my requests, blood banks, "how do I…" guides). Buttons and
-  plain "how do I…" questions are answered in the browser from
-  `chatbotContent.js` at no cost; anything else goes to `/api/chatbot` with
-  the language, the page name and at most the last 4 turns. Answers come back
-  as plain text with up to 2 suggestion buttons from a fixed list. Cards:
-  eligibility check (NBTC rules, guidance only), nearby blood banks,
-  emergency request (blood group, city, hospital, units, urgency → a
-  person-to-person request to up to 3 compatible available donors, same city
-  first; then the optional coordinator SMS), and the status of your
-  requests. Chat history is kept per account on the device (40 messages) and
-  deleted at sign-out. English and Tamil.
+  request blood, my requests, blood banks, "how do I…" guides). It talks in
+  short messages and acts like an agent, all in the browser at no cost:
+  danger words ("chest pain", "not breathing") get a call-108/112 note first;
+  plain requests are carried out ("find O+ donors in Trichy" opens Find blood
+  with both filters, "open settings", "reply in Tamil"); "Can I donate?" asks
+  one question at a time (last donation, then sex only if it matters, age,
+  weight, recent health) with tap-to-answer replies and stops as soon as the
+  answer is clear; "I need blood" asks only what is missing and shows one card
+  to check before anything is sent to the 5 best-matching donors not already
+  asked (`chatAgent.js`, `chatFlows.js`). "How do I…" answers are a small card
+  of steps with a button to the page. Anything else goes to `/api/chatbot`
+  with the language, the page name and at most the last 4 turns; the reply is
+  1–3 short sentences, up to 2 suggestion ids, a `safety` level and an
+  optional `action` (shown as a button, run only when tapped). Any illness,
+  medicine or pregnancy question always shows the "talk to a doctor" note.
+  Chat history is kept per account on the device (40 messages) and deleted at
+  sign-out. English and Tamil.
 - **Sign-in errors** — when Supabase returns from Google or an email link
   with `?error=…`, `authReturn.js` takes it out of the address bar and the
   login page says "Sign-in did not finish…" (or that the link expired).
@@ -269,7 +275,7 @@ session. `donor_directory` has one more restrictive policy,
 | `coordinator_match_ready(uuid)` | RPC (legacy, unused) | Tells a coordinator whether protected approvals exist |
 | `export_my_data()` | RPC (authenticated) | Everything held about the user as JSON (never the other party's phone) |
 | `delete_my_account()` | RPC (authenticated) | Erases the user; refuses while any request (direct or legacy) is open or a match is in progress, the user is an active coordinator, or a partner has reviewed one of their requests (that history is kept) |
-| `send_donation_request(...)` | RPC (authenticated) | Listed donor only, no self, no duplicate open request, ≤3 waiting and ≤5 per 24 h (advisory lock), idempotency key; alerts the donor |
+| `send_donation_request(...)` | RPC (authenticated) | Listed donor only, no self, no duplicate open request, ≤30 waiting and ≤50 per 24 h (advisory lock; migration 16), idempotency key; alerts the donor |
 | `respond_to_donation_request(uuid, bool)` | RPC (authenticated) | Donor only, once; alerts the requester |
 | `cancel_donation_request(uuid)` | RPC (authenticated) | Either person closes an open request |
 | `get_donation_contacts(uuid)` | RPC (authenticated) | The other person's name, phone, email, city, address (if shared) — accepted requests only; phone and address decrypted here |
@@ -302,7 +308,7 @@ with `CANCELLED` possible from any non-final state (legacy `OPEN` → `REVIEWED`
 
 ### Configuration
 
-- Schema source: `supabase/migrations/` (15 files), all applied live and recorded
+- Schema source: `supabase/migrations/` (16 files); 1–15 applied live and recorded
   in `supabase_migrations.schema_migrations` (15 on 7 Dec 2026: encrypted
   phone and address; 14 on 6 Dec 2026: AI quota, SMS
   claim, adults only; 7–13 on 25–26 Nov 2026;

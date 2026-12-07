@@ -49,8 +49,8 @@ export const NAV_TARGETS = {
   complete_profile: { path: '/complete-profile', page: 'Complete your profile' },
 }
 
-export const WELCOME_NAMED = "Hi {name}, I'm B Connect Assist. I can help you find donors, send a request, or answer questions about giving blood."
-export const WELCOME_TEXT = "Hi, I'm B Connect Assist. I can help you find blood, check if you can donate, and find your way around B Connect."
+export const WELCOME_NAMED = "Hi {name}, I'm B Connect Assist. How can I help today?"
+export const WELCOME_TEXT = "Hi, I'm B Connect Assist. Ask me anything about giving or finding blood."
 export const MENU_PROMPT = 'What would you like to do?'
 
 // One line under the greeting, chosen from what is going on right now.
@@ -88,11 +88,11 @@ export const LOCAL_ANSWERS = {
     go: '/find-blood',
   },
   guide_choose_donor: {
-    text: 'Start with donors in or near the patient’s city. You can ask up to 3 donors at a time, and you’ll see each answer on your dashboard.',
+    text: 'Start with donors in or near the patient’s city. You can ask as many donors as you need, and you’ll see each answer on your dashboard.',
     suggestions: ['guide_request', 'guide_after_accept'],
   },
   guide_request: {
-    text: 'On Request blood, pick up to 3 matching donors, add the hospital, the units needed and when, then send. Each donor can accept or decline.',
+    text: 'On Request blood, pick the matching donors you want to ask, add the hospital, the units needed and when, then send. Each donor can accept or decline.',
     suggestions: ['guide_after_accept', 'request_status'],
     go: '/request-blood',
   },
@@ -123,12 +123,40 @@ export const LOCAL_ANSWERS = {
   },
 }
 
-// The assistant's first line when a card opens.
+// The assistant's first line when a conversation or a card starts.
 export const FLOW_INTROS = {
-  eligibility: 'Let’s check the basics. This is only a guide; the blood bank makes the final decision.',
-  emergency: 'If a life is at risk, call 112 or 108 first. Fill in the patient’s details and I’ll send the request to up to 3 matching donors.',
+  eligibility: 'Let’s check quickly. It’s only a guide; the blood bank decides.',
+  emergency: 'If a life is at risk, call 112 or 108 first.',
   bloodbanks: 'Share your location, or type a city, district or PIN code.',
   status: 'Here are the requests you sent and the latest answer from each donor.',
+}
+
+// The short questions and answers of the two conversations (src/lib/chatFlows.js).
+export const FLOW_TEXT = {
+  askLast: 'When did you last give blood?',
+  askSex: 'Are you a man or a woman? Men can give every 3 months, women every 4.',
+  askAge: 'How old are you?',
+  askWeight: 'And your weight, in kg?',
+  askHealth: 'In the last 6 months, have you had a fever, infection, surgery, pregnancy, a tattoo or piercing, or taken medicine?',
+  askGroup: 'Which blood group does the patient need?',
+  askCity: 'Which city is the patient in?',
+  askHospital: 'Which hospital or blood bank?',
+  askUnits: 'How many units are needed?',
+  askUrgency: 'How soon is it needed?',
+  notCaught: 'Sorry, I didn’t catch that.',
+  tooSoonBoth: 'It’s a bit too soon. Men can give again in about {men} weeks, women in about {women} weeks.',
+  tooSoonWomen: 'It’s a bit too soon. Women need 4 months between donations, so wait about {weeks} more weeks.',
+  checkWithDoctor: 'Then please check with a doctor or the blood bank’s doctor first. They’ll tell you if you need to wait.',
+  mayDonate: 'Good news: you may be able to donate! The blood bank does a quick health check, including haemoglobin, on the day.',
+  stopped: 'Okay, stopped. Ask me anything else.',
+  notSent: 'Okay, I won’t send it.',
+  languageChanged: 'Okay, language changed.',
+}
+
+// Health and danger: shown as a card, whatever else the answer says.
+export const SAFETY_TEXT = {
+  emergency: 'This sounds like an emergency. Call 108 for an ambulance or 112 now, or go to the nearest hospital.',
+  doctor: 'This is a health question, so I can’t judge the risk safely. Please talk to a doctor, or the blood bank’s doctor, before you donate.',
 }
 
 // Pills shown after a card's result.

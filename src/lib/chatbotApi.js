@@ -5,8 +5,8 @@
  */
 import { supabase, isSupabaseConfigured } from './supabaseClient.js'
 import { compatibleDonorGroups, isValidBloodGroup } from './utils.js'
-import { MAX_DONORS_PER_SEND, sendDonationRequest } from './p2pApi.js'
-import { CHAT_PAGES, cleanSuggestionIds } from '../data/chatbotSuggestions.js'
+import { ASSISTANT_DONORS_PER_SEND, OPEN_STATUSES, sendDonationRequest } from './p2pApi.js'
+import { CHAT_PAGES, cleanAction, cleanSafety, cleanSuggestionIds } from '../data/chatbotSuggestions.js'
 import { ELIGIBILITY_DISCLAIMER, ELIGIBILITY_REASONS } from '../data/chatbotContent.js'
 import { fillIn } from './i18n.js'
 
@@ -64,7 +64,7 @@ function timeoutSignal() {
  * becomes a short message the chat can show. Besides the question and a few
  * earlier typed turns, only the language and an allowlisted page name are
  * sent: never a name, phone number, city or any other profile detail.
- * Returns { ok, answer, suggestions (ids), offline? }. When ok is false the
+ * Returns { ok, answer, suggestions (ids), offline?, safety?, action? }. When ok is false the
  * answer is an English key from ASK_ERRORS, to be shown with t().
  */
 export async function askChatbot(message, { history = [], language = 'en', page = 'other', accessToken = '', fetchImpl = fetch } = {}) {
@@ -89,11 +89,15 @@ export async function askChatbot(message, { history = [], language = 'en', page 
     const data = await res.json().catch(() => null)
     const answer = typeof data?.answer === 'string' ? data.answer.trim() : ''
     if (!answer) return askError('unavailable')
+    const safety = cleanSafety(data.safety)
+    const action = cleanAction(data.action)
     return {
       ok: true,
       answer,
       suggestions: cleanSuggestionIds(data.suggestions),
       offline: data.offline === true,
+      ...(safety ? { safety } : {}),
+      ...(action ? { action } : {}),
     }
   } catch {
     return askError('unavailable')
@@ -167,13 +171,20 @@ export function buildRequestNote(urgency) {
   return `Emergency request (${urgency}) sent through B Connect Assist.`
 }
 
-/** Opted-in available compatible donors, same city first, then exact group, then verified. */
-function rankDonors(form, donors = [], userId = null) {
+/**
+ * Opted-in available compatible donors, same city first, then exact group,
+ * then verified. Donors this member already has an open request with are left
+ * out: the database refuses a second one, which showed as an error.
+ */
+export function rankDonors(form, donors = [], userId = null, requests = []) {
   const allowedGroups = compatibleDonorGroups(form.bloodGroup)
   const targetCity = String(form.city || '').trim().toLowerCase()
   const isLocal = (d) => (d.city || '').trim().toLowerCase() === targetCity
+  const asked = new Set(requests
+    .filter((r) => r.requester_id === userId && OPEN_STATUSES.includes(r.status))
+    .map((r) => r.donor_id))
   const pool = donors.filter(
-    (d) => d.id && d.id !== userId && d.availability === 'Available' && allowedGroups.includes(d.blood_group),
+    (d) => d.id && d.id !== userId && !asked.has(d.id) && d.availability === 'Available' && allowedGroups.includes(d.blood_group),
   )
   const ranked = [...pool].sort((a, b) => {
     if (isLocal(a) !== isLocal(b)) return Number(isLocal(b)) - Number(isLocal(a))
@@ -186,14 +197,14 @@ function rankDonors(form, donors = [], userId = null) {
 }
 
 /**
- * Sends person-to-person requests to up to 3 compatible donors, one at a time
+ * Sends person-to-person requests to the best few compatible donors, one at a time
  * so the best-ranked donors get it if a database limit stops the rest.
  * Returns { mode: 'preview' | 'no_donors' | 'submitted' | 'failed',
  *           submittedRequests, failures, expandedRadius }.
  */
 export async function submitEmergencyBloodRequest(
   form,
-  { user, donors = [], accessToken = '', client = supabase, fetchImpl = fetch, configured = isSupabaseConfigured } = {},
+  { user, donors = [], requests = [], accessToken = '', client = supabase, fetchImpl = fetch, configured = isSupabaseConfigured } = {},
 ) {
   const errorMsg = validateEmergencyRequest(form)
   if (errorMsg) throw new Error(errorMsg)
@@ -201,8 +212,8 @@ export async function submitEmergencyBloodRequest(
   const empty = { submittedRequests: [], failures: [], expandedRadius: false }
   if (!configured || !user?.id) return { mode: 'preview', ...empty }
 
-  const { ranked, expandedRadius } = rankDonors(form, donors, user.id)
-  const chosen = ranked.slice(0, MAX_DONORS_PER_SEND)
+  const { ranked, expandedRadius } = rankDonors(form, donors, user.id, requests)
+  const chosen = ranked.slice(0, ASSISTANT_DONORS_PER_SEND)
   if (!chosen.length) return { mode: 'no_donors', ...empty }
 
   const city = form.city.trim()

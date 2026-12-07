@@ -210,6 +210,24 @@ const migrations = [
     // The key is made inside the database; it must never appear in this file.
     forbidden: ['using (true)', 'grant all', 'drop ', 'to anon', 'grant select', 'grant insert', 'grant update', 'security invoker', 'pgp_sym_encrypt(btrim(p_value), \'', 'decode('],
   },
+  {
+    file: 'supabase/migrations/20261208100000_more_requests_at_once.sql',
+    // Only the two limits change; every other check of the function stays.
+    required: [
+      'create or replace function public.send_donation_request(',
+      'security definer',
+      'set search_path = public, pg_temp',
+      'public.p2p_caller()',
+      "status = 'pending') >= 30 then",
+      "interval '24 hours') >= 50 then",
+      'pg_advisory_xact_lock(',
+      'you already have an open request with this donor',
+      'from public.user_blocks',
+      "where user_id = p_donor_id and availability = 'available'",
+      'revoke all on function public.send_donation_request(uuid, text, integer, text, text, timestamptz, text, uuid) from public, anon',
+    ],
+    forbidden: ['using (true)', 'grant all', 'drop ', 'to anon', 'grant select', 'grant insert', 'grant update', 'security invoker', 'alter table'],
+  },
 ]
 
 const files = await readdir('supabase/migrations')

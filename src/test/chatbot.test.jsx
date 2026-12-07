@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, beforeEach, describe, it, expect, vi } from 'vitest'
-import { cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { cleanup, render, screen, fireEvent, within } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { AuthContext } from '../lib/auth.js'
 import LanguageProvider from '../components/LanguageProvider.jsx'
@@ -18,6 +18,7 @@ import { makeTranslator } from '../lib/i18n.js'
 import tamilDictionary from '../data/i18n/ta/index.js'
 import * as content from '../data/chatbotContent.js'
 import { ASK_ERRORS, URGENCY_OPTIONS, checkEmergencyRequest } from '../lib/chatbotApi.js'
+import { QUESTIONS } from '../lib/chatFlows.js'
 
 vi.mock('../lib/supabaseClient.js', () => ({ isSupabaseConfigured: false, supabase: {} }))
 
@@ -25,7 +26,8 @@ vi.mock('../lib/supabaseClient.js', () => ({ isSupabaseConfigured: false, supaba
 beforeAll(() => import('../components/chat/ChatPanel.jsx'))
 
 function CurrentPath() {
-  return <output data-testid="path">{useLocation().pathname}</output>
+  const { pathname, search } = useLocation()
+  return <output data-testid="path">{pathname + search}</output>
 }
 
 const COMPLETE_PROFILE = { id: 'me', full_name: 'Kabilan V', blood_group: 'O+', phone_number: '+919800000001', date_of_birth: '1995-01-01', city: 'Chennai' }
@@ -69,6 +71,7 @@ async function openAssistant() {
 
 const actionRows = () => within(screen.getByRole('list', { name: 'Quick actions' })).getAllByRole('button').map((b) => b.textContent)
 const pills = () => within(screen.getByRole('list', { name: 'Suggested questions' })).getAllByRole('button').map((b) => b.textContent)
+const replies = () => within(screen.getByRole('list', { name: 'Quick replies' })).getAllByRole('button').map((b) => b.textContent)
 const path = () => screen.getByTestId('path').textContent
 
 function type(text, label = 'Your question') {
@@ -230,6 +233,9 @@ describe('B Connect Assist', () => {
       ...Object.values(content.CONTEXT_HINTS),
       ...Object.values(content.LOCAL_ANSWERS).map((a) => a.text),
       ...Object.values(content.FLOW_INTROS),
+      ...Object.values(content.FLOW_TEXT),
+      ...Object.values(content.SAFETY_TEXT),
+      ...Object.values(QUESTIONS).flatMap((q) => q.replies.filter((reply) => /[a-z]/i.test(reply) && !reply.includes('+') && !reply.includes('-'))),
       ...Object.values(content.ELIGIBILITY_REASONS),
       content.ELIGIBILITY_DISCLAIMER,
       ...Object.values(content.REQUEST_STATUS_LABELS),
@@ -321,18 +327,27 @@ describe('B Connect Assist', () => {
     expect(screen.getByRole('group', { name: 'Your requests' }).textContent).toContain('Waiting')
   })
 
-  it('runs the flows with at most 2 follow-up pills, "More options" and "Take me there"', async () => {
+  it('checks eligibility one question at a time, with quick replies, then shows follow-ups', async () => {
     renderChatbot()
     await openAssistant()
 
-    // Eligibility check.
     fireEvent.click(screen.getByRole('button', { name: 'Am I eligible to donate?' }))
     expect(screen.queryByRole('list', { name: 'Quick actions' })).toBeNull()
-    fireEvent.change(screen.getByPlaceholderText('Age (years)'), { target: { value: '25' } })
-    fireEvent.change(screen.getByPlaceholderText('Weight (kg)'), { target: { value: '62' } })
-    fireEvent.click(screen.getByRole('button', { name: 'See my result' }))
+    expect(screen.getByText(/When did you last give blood\?/)).toBeTruthy()
+    expect(replies()).toEqual(['Never donated before', 'Less than 3 months ago', '3 to 4 months ago', 'More than 4 months ago'])
+    // No form fields: the answers are typed or tapped in the chat.
+    expect(screen.queryByPlaceholderText(/age|weight/i)).toBeNull()
+
+    type('about 2 years ago')
+    expect(screen.getByText('How old are you?')).toBeTruthy()
+    type('not sure')
+    expect(screen.getByText('Sorry, I didn’t catch that. How old are you?')).toBeTruthy()
+    type('25')
+    type('62 kg')
+    expect(replies()).toEqual(['Yes', 'No'])
+    fireEvent.click(screen.getByRole('button', { name: 'No' }))
     expect(screen.getByText(/you may be able to donate/i)).toBeTruthy()
-    expect(pills()).toEqual(['How often can I donate?', 'How do I get ready to donate?', 'More options'])
+    expect(pills()).toEqual(['Nearby blood banks', 'How do I get ready to donate?', 'More options'])
 
     // "More options" brings the list back once, not after every answer.
     fireEvent.click(screen.getByRole('button', { name: 'More options' }))
@@ -341,25 +356,16 @@ describe('B Connect Assist', () => {
     expect(screen.queryByRole('list', { name: 'Quick actions' })).toBeNull()
     expect(pills()).toEqual(['How do I send a request?', 'What happens after a donor accepts?', 'More options'])
 
-    // A website how-to, answered locally, with a button to the page.
+    // A website how-to is a small card of steps with a button to the page.
     fireEvent.click(screen.getByRole('button', { name: 'How do I send a request?' }))
-    expect(screen.getByText(/pick up to 3 matching donors/)).toBeTruthy()
+    expect(screen.getByText(/pick the matching donors you want to ask/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Take me there' }))
     expect(path()).toBe('/request-blood')
 
-    // Request card (typed label), validation, review, then the signed-out notice.
+    // Signed out, a request asks the visitor to sign in first.
     type('Request blood')
-    expect(screen.queryByPlaceholderText(/phone/i)).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Review request' }))
-    expect(screen.getByRole('alert').textContent).toMatch(/valid blood group/i)
-    fireEvent.click(screen.getByRole('button', { name: 'O+' }))
-    fireEvent.change(screen.getByPlaceholderText(/city or district/i), { target: { value: 'Chennai' } })
-    fireEvent.change(screen.getByPlaceholderText(/hospital name/i), { target: { value: 'Apollo Hospitals' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Review request' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Send request' }))
-    await waitFor(() => {
-      expect(screen.getByText(/Please sign in to send requests to donors/)).toBeTruthy()
-    })
+    expect(screen.getByText(/Please sign in to send requests to donors/)).toBeTruthy()
+    expect(pills()).toEqual(['Sign in or create an account', 'Nearby blood banks', 'More options'])
 
     // Blood banks.
     fireEvent.click(screen.getByRole('button', { name: 'Nearby blood banks' }))
@@ -367,6 +373,111 @@ describe('B Connect Assist', () => {
     fireEvent.click(screen.getByRole('button', { name: /^find$/i }))
     expect(screen.getByText('Rajiv Gandhi Government General Hospital')).toBeTruthy()
     expect(screen.getByText(/Call before you go/)).toBeTruthy()
+  })
+
+  it('says how long to wait after a recent donation, by sex', async () => {
+    renderChatbot()
+    await openAssistant()
+    type('did i can give blood')
+    type('2 months ago')
+    // 60 days: 30 more for men, 60 more for women.
+    expect(screen.getByText('It’s a bit too soon. Men can give again in about 5 weeks, women in about 9 weeks.')).toBeTruthy()
+
+    type('Can I give blood?')
+    fireEvent.click(screen.getByRole('button', { name: '3 to 4 months ago' }))
+    expect(screen.getByText(/Are you a man or a woman\?/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Woman' }))
+    expect(screen.getByText(/Women need 4 months between donations, so wait about 3 more weeks/)).toBeTruthy()
+
+    type('Can I donate?')
+    fireEvent.click(screen.getByRole('button', { name: 'More than 4 months ago' }))
+    type('70')
+    expect(screen.getByText('Donors usually need to be 18 to 65 years old.')).toBeTruthy()
+  })
+
+  it('sends a health risk to a doctor and an emergency to 108 or 112', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    renderChatbot()
+    await openAssistant()
+
+    // A "yes" to the health question ends the check with the doctor note.
+    fireEvent.click(screen.getByRole('button', { name: 'Am I eligible to donate?' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Never donated before' }))
+    type('30')
+    type('70')
+    fireEvent.click(screen.getByRole('button', { name: 'Yes' }))
+    const doctor = screen.getByRole('note', { name: 'Talk to a doctor' })
+    expect(doctor.textContent).toMatch(/talk to a doctor/i)
+    expect(within(doctor).getByRole('link', { name: 'Call 108' }).getAttribute('href')).toBe('tel:108')
+
+    // A medical answer in the middle of the questions also goes to a doctor.
+    type('Can I donate?')
+    type('I take blood pressure tablets')
+    expect(screen.getAllByRole('note', { name: 'Talk to a doctor' })).toHaveLength(2)
+
+    // Danger comes first, wherever the chat is.
+    type('Am I eligible to donate?')
+    type('my father collapsed and is not breathing')
+    const emergency = screen.getByRole('note', { name: 'Emergency' })
+    expect(emergency.textContent).toMatch(/Call 108 for an ambulance or 112 now/)
+    expect(within(emergency).getByRole('link', { name: 'Call 112' }).getAttribute('href')).toBe('tel:112')
+    // The questions stopped: a number now is not taken as an answer.
+    type('stop')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('stops the questions on "stop" and leaves them for a new question', async () => {
+    renderChatbot()
+    await openAssistant()
+    type('Am I eligible to donate?')
+    type('stop')
+    expect(screen.getByText('Okay, stopped. Ask me anything else.')).toBeTruthy()
+    expect(screen.queryByRole('list', { name: 'Quick replies' })).toBeNull()
+
+    type('Am I eligible to donate?')
+    type('How often can I donate?')
+    expect(screen.getByText(/3 months \(men\)/)).toBeTruthy()
+    expect(screen.queryByRole('list', { name: 'Quick replies' })).toBeNull()
+  })
+
+  it('does what a typed message asks: find donors, open a page, change language', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    renderChatbot(signedIn())
+    await openAssistant()
+    type('find B+ donors in trichy')
+    expect(path()).toBe('/find-blood?group=B%2B&city=Tiruchirappalli')
+    expect(screen.getByText('Opening Find blood.')).toBeTruthy()
+    type('open settings')
+    expect(path()).toBe('/settings')
+    type('please reply in tamil')
+    expect(await screen.findByText('சரி, மொழி மாற்றப்பட்டது.')).toBeTruthy()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('asks only what is missing for a request and shows one card to check before sending', async () => {
+    renderChatbot(signedIn({ donors: [{ id: 'd1', name: 'Ravi M', blood_group: 'O+', city: 'Chennai', availability: 'Available' }] }))
+    await openAssistant()
+    type('My father needs O+ blood in Chennai')
+    // Blood group and city came from the message, so the hospital is asked next.
+    expect(screen.getByText(/If a life is at risk, call 112 or 108 first\. Which hospital or blood bank\?/)).toBeTruthy()
+    expect(replies().length).toBeGreaterThan(0)
+    type('Apollo Hospitals')
+    type('12')
+    expect(screen.getByText(/Enter number of units between 1 and 10\. How many units are needed\?/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '2' }))
+    type('urgent')
+    const card = screen.getByRole('group', { name: 'Check your request' })
+    expect(card.textContent).toContain('Apollo Hospitals')
+    expect(card.textContent).toContain('Urgent (within 6 hours)')
+    expect(card.textContent).toMatch(/send it to the 1 best-matching donors/)
+    expect(card.textContent).not.toContain('9800000001')
+    // Nothing is sent until the person taps Send; Cancel keeps it unsent.
+    expect(screen.queryByRole('list', { name: 'Suggested questions' })).toBeNull()
+    fireEvent.click(within(card).getByRole('button', { name: 'Cancel' }))
+    expect(card.textContent).toContain('Not sent.')
+    expect(screen.getByText('Okay, I won’t send it.')).toBeTruthy()
   })
 
   it('answers a typed website how-to locally with "Take me there"', async () => {
@@ -382,16 +493,17 @@ describe('B Connect Assist', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('lists the reasons in Tamil when the check says to wait', async () => {
+  it('asks the eligibility questions in Tamil and answers in Tamil', async () => {
     window.localStorage.setItem('bconnect-language', 'ta')
     renderChatbot()
     // The Tamil dictionary is downloaded when Tamil is chosen.
     fireEvent.click(await screen.findByRole('button', { name: 'B Connect Assist-ஐத் திற' }))
     await screen.findByRole('dialog', { name: 'B Connect Assist' }, { timeout: 4000 })
     fireEvent.click(screen.getByText('நான் இரத்த தானம் செய்ய தகுதியானவரா?'))
-    fireEvent.change(screen.getByPlaceholderText('வயது'), { target: { value: '16' } })
-    fireEvent.change(screen.getByPlaceholderText('எடை (கிலோ)'), { target: { value: '60' } })
-    fireEvent.click(screen.getByRole('button', { name: 'என் முடிவைப் பார்' }))
+    expect(screen.getByText(/கடைசியாக எப்போது இரத்த தானம் செய்தீர்கள்\?/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'இதற்கு முன் தானம் செய்ததில்லை' }))
+    expect(screen.getByText('உங்கள் வயது என்ன?')).toBeTruthy()
+    type('16', 'உங்கள் கேள்வி')
     expect(screen.getByText(/18 முதல் 65 வயதுக்குள்/)).toBeTruthy()
   })
 
@@ -411,19 +523,18 @@ describe('B Connect Assist', () => {
     expect(screen.getByRole('button', { name: 'மொழியை English ஆக மாற்று' }).textContent).toBe('English')
   })
 
-  it('shows emergency validation in Tamil, marks the field and moves focus to it', async () => {
+  it('re-asks a request question in Tamil with the reason when the answer is not valid', async () => {
     window.localStorage.setItem('bconnect-language', 'ta')
-    renderChatbot()
+    renderChatbot(signedIn())
     fireEvent.click(await screen.findByRole('button', { name: 'B Connect Assist-ஐத் திற' }))
     await screen.findByRole('dialog', { name: 'B Connect Assist' }, { timeout: 4000 })
-    // The Tamil label typed in opens the request card.
+    // The Tamil label typed in starts the request questions.
     type('இரத்தம் தேவை', 'உங்கள் கேள்வி')
+    expect(screen.getByText(/நோயாளிக்கு எந்த இரத்த வகை தேவை\?/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'O+' }))
-    fireEvent.change(screen.getByLabelText('நகரம் / மாவட்டம்'), { target: { value: 'C' } })
-    fireEvent.click(screen.getByRole('button', { name: 'கோரிக்கையைச் சரிபார்' }))
-    const city = screen.getByLabelText('நகரம் / மாவட்டம்')
-    expect(screen.getByRole('alert').textContent).toBe('சரியான நகரம் அல்லது மாவட்டத்தை உள்ளிடவும் (2–80 எழுத்துகள்).')
-    expect(city.getAttribute('aria-invalid')).toBe('true')
-    expect(document.activeElement).toBe(city)
+    // The profile city is offered as a quick reply.
+    expect(within(screen.getByRole('list', { name: 'விரைவுப் பதில்கள்' })).getByRole('button').textContent).toBe('Chennai')
+    type('C', 'உங்கள் கேள்வி')
+    expect(screen.getByText('சரியான நகரம் அல்லது மாவட்டத்தை உள்ளிடவும் (2–80 எழுத்துகள்). நோயாளி எந்த நகரத்தில் இருக்கிறார்?')).toBeTruthy()
   })
 })

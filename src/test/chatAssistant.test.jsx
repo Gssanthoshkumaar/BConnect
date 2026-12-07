@@ -121,6 +121,18 @@ describe('emergency requests from the assistant', () => {
     expect(JSON.parse(init.body)).toEqual({ bloodGroup: 'O+', city: 'Chennai', hospitalName: 'Apollo Hospitals', units: 1 })
   })
 
+  // Regression: the assistant asked a donor the member already had an open
+  // request with, and the database refused it, so the send showed an error.
+  it('skips donors already asked and asks at most the 5 best matches', async () => {
+    supabase.rpc.mockImplementation(async (name, args) => ({ data: { id: `req-${args.p_donor_id}`, status: 'PENDING' }, error: null }))
+    const pool = Array.from({ length: 8 }, (_, i) => ({ id: `p${i}`, name: `Pool ${i}`, blood_group: 'O+', city: 'Chennai', availability: 'Available', verified: false }))
+    const requests = [{ id: 'r0', requester_id: 'me', donor_id: 'p0', status: 'PENDING' }, { id: 'r1', requester_id: 'me', donor_id: 'p1', status: 'DECLINED' }]
+    const res = await submitEmergencyBloodRequest(form, { user: { id: 'me' }, donors: pool, requests, accessToken: 'tok', client: supabase, configured: true })
+    const asked = supabase.rpc.mock.calls.map(([, args]) => args.p_donor_id)
+    expect(asked).toEqual(['p1', 'p2', 'p3', 'p4', 'p5'])
+    expect(res.failures).toHaveLength(0)
+  })
+
   it('does not send the coordinator alert when every request failed', async () => {
     supabase.rpc.mockResolvedValue({ data: null, error: { message: 'boom' } })
     const res = await submitEmergencyBloodRequest(form, { user: { id: 'me' }, donors, accessToken: 'tok', client: supabase, configured: true })
@@ -139,21 +151,23 @@ describe('emergency requests from the assistant', () => {
     const { rerender } = render(tree(value))
     await openAssistant()
     fireEvent.click(screen.getByRole('button', { name: 'Request blood' }))
-    // City prefilled once from the profile; no phone field at all.
-    expect(screen.getByPlaceholderText(/city or district/i).value).toBe('Chennai')
-    expect(screen.queryByDisplayValue(PHONE)).toBeNull()
-    fireEvent.change(screen.getByPlaceholderText(/city or district/i), { target: { value: '' } })
-    expect(screen.getByPlaceholderText(/city or district/i).value).toBe('')
-    fireEvent.change(screen.getByPlaceholderText(/city or district/i), { target: { value: 'Chennai' } })
+    // One question at a time, with quick replies; never a phone number.
     fireEvent.click(screen.getByRole('button', { name: 'O+' }))
-    fireEvent.change(screen.getByPlaceholderText(/hospital name/i), { target: { value: 'Apollo Hospitals' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Review request' }))
-    expect(screen.queryByText(/contact:/i)).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Send request' }))
+    // The profile city is offered, never filled in silently.
+    fireEvent.click(screen.getByRole('button', { name: 'Chennai' }))
+    ask('Apollo Hospitals')
+    fireEvent.click(screen.getByRole('button', { name: '1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Urgent (within 6 hours)' }))
+    expect(screen.queryByText(PHONE)).toBeNull()
+    expect(supabase.rpc).not.toHaveBeenCalled()
+    const card = screen.getByRole('group', { name: 'Check your request' })
+    expect(card.textContent).toMatch(/send it to the 3 best-matching donors/)
+    fireEvent.click(within(card).getByRole('button', { name: 'Send request' }))
 
     await screen.findByText(/1 of 3 could not be sent/)
     expect(screen.queryByText(/duplicate key|idx_internal/)).toBeNull()
     expect(value.refreshRequests).toHaveBeenCalled()
+    expect(card.textContent).toContain('Sent.')
     expect(screen.getAllByText('Waiting')).toHaveLength(2)
 
     // A donor accepts: the status comes from AuthContext's requests.
@@ -162,17 +176,30 @@ describe('emergency requests from the assistant', () => {
     expect(screen.getAllByText('Waiting')).toHaveLength(1)
   })
 
-  it('keeps the form and shows a friendly error when nothing could be sent', async () => {
-    supabase.rpc.mockResolvedValue({ data: null, error: { message: 'You can send at most 5 requests a day.', code: 'P0001' } })
+  it('keeps the card and shows a friendly error when nothing could be sent', async () => {
+    supabase.rpc.mockResolvedValue({ data: null, error: { message: 'You can send at most 50 requests a day.', code: 'P0001' } })
     render(tree(auth('me', { donors })))
     await openAssistant()
-    fireEvent.click(screen.getByRole('button', { name: 'Request blood' }))
-    fireEvent.click(screen.getByRole('button', { name: 'O+' }))
-    fireEvent.change(screen.getByPlaceholderText(/hospital name/i), { target: { value: 'Apollo Hospitals' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Review request' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Send request' }))
-    expect((await screen.findByRole('alert')).textContent).toBe('You can send at most 5 requests a day.')
-    expect(screen.getByRole('button', { name: 'Send request' })).toBeTruthy()
+    // A plain sentence fills in what it can.
+    ask('My sister needs O+ blood in Chennai')
+    ask('Apollo Hospitals')
+    ask('2 units')
+    ask('right now')
+    const card = screen.getByRole('group', { name: 'Check your request' })
+    expect(card.textContent).toContain('Immediate (within 2 hours)')
+    fireEvent.click(within(card).getByRole('button', { name: 'Send request' }))
+    expect((await screen.findByRole('alert')).textContent).toBe('You can send at most 50 requests a day.')
+    expect(within(card).getByRole('button', { name: 'Send request' })).toBeTruthy()
+  })
+
+  it('asks a donor only once: donors with an open request are not asked again', async () => {
+    render(tree(auth('me', { donors, requests: [{ id: 'r1', requester_id: 'me', donor_id: 'd1', status: 'PENDING' }] })))
+    await openAssistant()
+    ask('Need O+ blood in Chennai')
+    ask('Apollo Hospitals')
+    ask('1')
+    ask('today')
+    expect(screen.getByRole('group', { name: 'Check your request' }).textContent).toMatch(/send it to the 2 best-matching donors/)
   })
 })
 
@@ -254,6 +281,7 @@ describe('chat history and the server assistant', () => {
       ask(q)
       await answered()
     }
+    // A health question gets a general answer and always the doctor note.
     ask('Am I eligible after malaria?')
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4))
 
@@ -272,6 +300,30 @@ describe('chat history and the server assistant', () => {
     expect(await screen.findByRole('button', { name: 'Nearby blood banks' })).toBeTruthy()
     expect(screen.queryByText('bogus')).toBeNull()
     expect(pills()).toEqual(['Nearby blood banks', 'More options'])
+    expect(screen.getByRole('note', { name: 'Talk to a doctor' })).toBeTruthy()
+  })
+
+  it('shows an action the server offers as a button and runs it only when tapped', async () => {
+    fetchMock.mockImplementation(async () => reply({
+      answer: 'I can show you donors.',
+      suggestions: [],
+      action: { id: 'find_donors', bloodGroup: 'A+', city: 'Madurai' },
+    }))
+    render(tree(auth('alice')))
+    await openAssistant()
+    ask('Who could help my uncle?')
+    const button = await screen.findByRole('button', { name: /Find donors · A\+ · Madurai/ })
+    expect(screen.queryByText('Opening Find blood.')).toBeNull()
+    fireEvent.click(button)
+    expect(screen.getByText('Opening Find blood.')).toBeTruthy()
+  })
+
+  it('answers an emergency locally, before anything else', async () => {
+    render(tree(auth('alice')))
+    await openAssistant()
+    ask('There was an accident and he is bleeding a lot')
+    expect(screen.getByRole('note', { name: 'Emergency' })).toBeTruthy()
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('sends only the question, language, history and page name: nothing personal', async () => {
@@ -366,22 +418,33 @@ describe('assistant accessibility', () => {
     expect(screen.getByRole('log').getAttribute('aria-live')).toBe('polite')
     expect(await violations(container)).toEqual([])
 
+    // The eligibility questions, a re-asked question and the doctor note.
     fireEvent.click(screen.getByRole('button', { name: 'Am I eligible to donate?' }))
-    fireEvent.click(screen.getByRole('button', { name: 'See my result' }))
-    const age = screen.getByLabelText('Age')
-    expect(age.getAttribute('aria-invalid')).toBe('true')
-    expect(document.activeElement).toBe(age)
+    fireEvent.click(screen.getByRole('button', { name: 'Never donated before' }))
+    ask('not sure')
+    expect(await violations(container)).toEqual([])
+    ask('30')
+    ask('70')
+    fireEvent.click(screen.getByRole('button', { name: 'Yes' }))
     expect(await violations(container)).toEqual([])
 
-    fireEvent.click(screen.getByRole('button', { name: 'Close eligibility check' }))
+    // The request questions and the card to check.
     fireEvent.click(screen.getByRole('button', { name: 'More options' }))
-    expect(await violations(container)).toEqual([])
     fireEvent.click(screen.getByRole('button', { name: 'Request blood' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Review request' }))
-    expect(document.activeElement).toBe(screen.getByRole('group', { name: 'Patient blood group' }).querySelector('button'))
+    expect(await violations(container)).toEqual([])
+    ask('O+')
+    ask('Chennai')
+    ask('Apollo Hospitals')
+    ask('1')
+    ask('today')
+    expect(screen.getByRole('group', { name: 'Check your request' })).toBeTruthy()
+    expect(await violations(container)).toEqual([])
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    // The emergency note.
+    ask('my friend fainted')
     expect(await violations(container)).toEqual([])
 
-    fireEvent.click(screen.getByRole('button', { name: 'Close emergency request' }))
     fireEvent.click(screen.getByRole('button', { name: 'More options' }))
     fireEvent.click(screen.getByRole('button', { name: 'Nearby blood banks' }))
     fireEvent.change(await screen.findByLabelText('City, district or PIN code'), { target: { value: '600003' } })

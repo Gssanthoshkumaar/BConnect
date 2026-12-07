@@ -29,6 +29,27 @@ export function cleanSuggestionIds(value, max = MAX_SUGGESTIONS) {
   return [...new Set(value.filter((id) => SUGGESTION_IDS.includes(id)))].slice(0, max)
 }
 
+// An answer may also flag a health risk, and may offer one action with the
+// details the person typed ("find O+ donors in Trichy"). The browser shows the
+// action as a button: it never runs until the person taps it.
+export const SAFETY_LEVELS = ['doctor', 'emergency']
+export const ACTION_IDS = ['find_donors', 'emergency_request']
+const GROUPS = ['O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-']
+
+/** 'doctor', 'emergency' or ''. */
+export function cleanSafety(value) {
+  return SAFETY_LEVELS.includes(value) ? value : ''
+}
+
+/** { id, bloodGroup, city } with only allowed values, or null. */
+export function cleanAction(value) {
+  if (!value || typeof value !== 'object' || !ACTION_IDS.includes(value.id)) return null
+  const bloodGroup = GROUPS.includes(value.bloodGroup) ? value.bloodGroup : ''
+  // A place name only: letters (any script), spaces, dots and hyphens.
+  const city = typeof value.city === 'string' ? value.city.trim().slice(0, 60) : ''
+  return { id: value.id, bloodGroup, city: /^[\p{L}][\p{L}\p{M} .'-]{1,59}$/u.test(city) ? city : '' }
+}
+
 // The page a typed question was asked from, so the answer can fit it. Only
 // these names are sent or accepted: never a URL, an id or anything personal.
 export const CHAT_PAGES = [

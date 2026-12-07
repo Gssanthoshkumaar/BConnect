@@ -6,13 +6,13 @@
 import { ACTION_LABELS, CONTEXT_HINTS, LOCAL_ANSWERS, NAV_TARGETS } from '../data/chatbotContent.js'
 import { needsProfileCompletion } from './profileCompletion.js'
 
-// Action id → what it does. `flow` opens a card, `answer` shows a fixed reply
-// from chatbotContent, `nav` opens a page, `status` lists the user's requests,
-// `menu` shows the list of actions again.
+// Action id → what it does. `convo` starts a short conversation
+// (src/lib/chatFlows.js), `flow` opens a card, `answer` shows a fixed reply
+// from chatbotContent, `nav` opens a page, `menu` shows the actions again.
 export const SUGGESTION_ACTIONS = {
-  eligibility: { flow: 'eligibility' },
+  eligibility: { convo: 'eligibility' },
   blood_banks: { flow: 'bloodbanks' },
-  emergency_request: { flow: 'emergency' },
+  emergency_request: { convo: 'request' },
   request_status: { flow: 'status' },
   more: { menu: true },
   ...Object.fromEntries(Object.keys(LOCAL_ANSWERS).map((id) => [id, { answer: id }])),

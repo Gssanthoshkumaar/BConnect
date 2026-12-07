@@ -143,11 +143,13 @@ Rules for tests:
   `supabase_migrations.schema_migrations`; live smoke test 37 / 37). New
   migrations still need the owner's approval. Migration 15 encrypts phone and
   address (key `bconnect_contact_key` in Supabase Vault; the owner keeps an
-  offline copy). Never read or print the key yourself.
+  offline copy). Never read or print the key yourself. Migration 16 (30
+  waiting / 50 a day instead of 3 / 5) is not applied yet: owner approval first.
 - B Connect Assist: `ChatBot.jsx` is only the launcher; the panel
-  (`components/chat/`) loads on first open. Buttons are answered in the
-  browser (`chatIntents.js`, `chatbotContent.js`); only typed questions call
-  `/api/chatbot`. Keep it that way: every Gemini call costs money. New
+  (`components/chat/`) loads on first open. Buttons, plain requests ("find
+  O+ donors in Trichy"), safety notes and the question flows are handled in the
+  browser (`chatIntents.js`, `chatAgent.js`, `chatFlows.js`); only other typed
+  questions call `/api/chatbot`. Keep it that way: every Gemini call costs money. New
   suggestion ids go in `src/data/chatbotSuggestions.js` (the server accepts
   only those). Never put profile or contact details into a prompt.
 - The live Supabase dashboard session in the built-in browser expires often;

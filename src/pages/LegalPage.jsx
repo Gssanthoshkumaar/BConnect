@@ -20,7 +20,7 @@ const content = {
       'B Connect only connects people. It is not a blood bank, and it does not guarantee a donor, an emergency response, medical advice, or an eligibility decision.',
       'Every donation must happen at a licensed blood bank or hospital, which checks the donor’s eligibility and tests the blood. Never collect or transfuse blood privately.',
       'Buying or selling blood is illegal in India. Donation is voluntary and unpaid; accounts that offer or ask for money, or misuse contact details, are removed.',
-      'To prevent misuse, you can have at most 3 requests waiting for an answer and send at most 5 requests a day. Send only accurate information you are authorised to share.',
+      'To prevent misuse, you can have at most 30 requests waiting for an answer and send at most 50 requests a day. Send only accurate information you are authorised to share.',
     ],
   },
   '/safety': {

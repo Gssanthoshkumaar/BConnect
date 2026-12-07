@@ -4,6 +4,9 @@ export default {
   'Ask {name} for blood': '{name} அவர்களிடம் இரத்தம் கேளுங்கள்',
   'Ask {count} donors for blood': '{count} கொடையாளர்களிடம் இரத்தம் கேளுங்கள்',
   'To: {names}': 'பெறுநர்: {names}',
+  'To: {names} and {count} more': 'பெறுநர்: {names} மற்றும் இன்னும் {count} பேர்', // new
+  'Requests sent to {count} donors. You will get an alert as each one answers.': '{count} கொடையாளர்களுக்குக் கோரிக்கை அனுப்பப்பட்டது. ஒவ்வொருவரும் பதில் அளிக்கும்போது உங்களுக்கு அறிவிப்பு வரும்.', // new
+  'Sending {done} of {total}…': '{total} இல் {done} அனுப்பப்படுகிறது…', // new
   'Donate only at a licensed blood bank or hospital. Never pay or accept money for blood.': 'உரிமம் பெற்ற இரத்த வங்கியிலோ மருத்துவமனையிலோ மட்டுமே தானம் செய்யுங்கள். இரத்தத்துக்குப் பணம் கொடுக்கவோ வாங்கவோ கூடாது.',
   'Request sent to {name}. You will get an alert when they answer.': '{name} அவர்களுக்குக் கோரிக்கை அனுப்பப்பட்டது. அவர் பதிலளித்ததும் உங்களுக்கு அறிவிப்பு வரும்.',
   'Open alerts': 'அறிவிப்புகளைத் திற',
@@ -41,6 +44,7 @@ export default {
   'Enter the hospital or blood bank where the donation will happen': 'தானம் நடக்கும் மருத்துவமனை அல்லது இரத்த வங்கியை உள்ளிடுங்கள்',
   'Enter the city': 'நகரத்தை உள்ளிடுங்கள்',
   'Choose a time in the next 30 days': 'அடுத்த 30 நாட்களுக்குள் ஒரு நேரத்தைத் தேர்ந்தெடுங்கள்',
+  'That time has already passed. Choose a later time.': 'அந்த நேரம் ஏற்கெனவே கடந்துவிட்டது. பிந்தைய நேரத்தைத் தேர்ந்தெடுங்கள்.', // new
   'Keep the message under 500 characters': 'செய்தியை 500 எழுத்துகளுக்குள் வைத்திருங்கள்',
   'You already have an open request with this donor': 'இந்தக் கொடையாளரிடம் ஏற்கனவே ஒரு கோரிக்கை நடப்பில் உள்ளது',
   'Too many requests are waiting for an answer. Wait for a reply or cancel one.': 'பதிலுக்காகக் காத்திருக்கும் கோரிக்கைகள் அதிகம். பதிலுக்குக் காத்திருங்கள் அல்லது ஒன்றை ரத்து செய்யுங்கள்.',
@@ -56,11 +60,13 @@ export default {
   'Send a short request. If the donor accepts, you both see each other’s contact details and can chat. Until then, no phone number, address or email is shared.': 'சுருக்கமான கோரிக்கை அனுப்புங்கள். கொடையாளர் ஏற்றால், இருவரும் தொடர்பு விவரங்களைப் பார்த்து உரையாடலாம். அதுவரை எண், முகவரி, மின்னஞ்சல் எதுவும் பகிரப்படாது.',
 
   // Request blood (src/pages/RequestBloodPage.jsx)
-  'Choose the blood group, then ask up to 3 compatible donors directly. Each donor decides whether to accept.': 'இரத்த வகையைத் தேர்ந்தெடுத்து, பொருந்தும் 3 கொடையாளர்கள் வரை நேரடியாகக் கேளுங்கள். ஏற்பதா என்பதை ஒவ்வொருவரும் முடிவு செய்வார்.',
+  'Choose the blood group, then ask as many compatible donors as you need. Each donor decides whether to accept.': 'இரத்த வகையைத் தேர்ந்தெடுத்து, தேவையான அளவு பொருந்தும் கொடையாளர்களிடம் நேரடியாகக் கேளுங்கள். ஏற்பதா என்பதை ஒவ்வொருவரும் முடிவு செய்வார்.', // new
   'Who needs blood': 'யாருக்கு இரத்தம் தேவை',
   'City where blood is needed': 'இரத்தம் தேவைப்படும் நகரம்',
   'Donors in this city are listed first.': 'இந்த நகரக் கொடையாளர்கள் முதலில் காட்டப்படுவார்கள்.',
-  'Choose up to 3 donors': '3 கொடையாளர்கள் வரை தேர்ந்தெடுங்கள்',
+  'Choose donors': 'கொடையாளர்களைத் தேர்ந்தெடுங்கள்', // new
+  'Choose all ({count})': 'அனைவரையும் தேர்ந்தெடு ({count})', // new
+  'Clear choice': 'தேர்வை நீக்கு', // new
   'Choose the blood group first.': 'முதலில் இரத்த வகையைத் தேர்ந்தெடுங்கள்.',
   'No available donors can give to this blood group right now.': 'இந்த இரத்த வகைக்குத் தரக்கூடிய கொடையாளர்கள் இப்போது யாரும் இல்லை.',
   'Contact a nearby blood bank directly. They keep their own stock and donor lists.': 'அருகிலுள்ள இரத்த வங்கியை நேரடியாகத் தொடர்புகொள்ளுங்கள். அவர்களிடம் சொந்த இருப்பும் கொடையாளர் பட்டியலும் உண்டு.',
@@ -68,8 +74,8 @@ export default {
   'Donors to ask': 'கேட்க வேண்டிய கொடையாளர்கள்',
   'Already asked': 'ஏற்கனவே கேட்டுள்ளீர்கள்',
   'Send the request': 'கோரிக்கையை அனுப்புங்கள்',
-  '{count} of {max} chosen. That is the most you can ask at once.': '{max} இல் {count} தேர்ந்தெடுக்கப்பட்டது. ஒரே நேரத்தில் இதுவே அதிகபட்சம்.',
-  '{count} of {max} chosen': '{max} இல் {count} தேர்ந்தெடுக்கப்பட்டது',
+  '{count} chosen. Up to {max} requests can wait for an answer at once.': '{count} தேர்ந்தெடுக்கப்பட்டது. ஒரே நேரத்தில் {max} கோரிக்கைகள் வரை பதிலுக்காகக் காத்திருக்கலாம்.', // new
+  '{count} chosen': '{count} தேர்ந்தெடுக்கப்பட்டது', // new
   'Request selected donors': 'தேர்ந்தெடுத்தவர்களிடம் கேளுங்கள்',
   'Each donor you choose gets an alert.': 'நீங்கள் தேர்ந்தெடுக்கும் ஒவ்வொருவருக்கும் அறிவிப்பு செல்லும்.',
   'If a donor accepts, you both see contact details and can chat.': 'கொடையாளர் ஏற்றால், இருவரும் தொடர்பு விவரங்களைப் பார்த்து உரையாடலாம்.',
@@ -103,7 +109,7 @@ export const INDIRECT = [
   'This donor is not available right now. Try another donor.', 'You have blocked this person. Unblock them in Settings to send a request.',
   'Choose a valid blood group', 'Units must be between 1 and 10',
   'Enter the hospital or blood bank where the donation will happen', 'Enter the city',
-  'Choose a time in the next 30 days', 'Keep the message under 500 characters',
+  'Choose a time in the next 30 days', 'That time has already passed. Choose a later time.', 'Keep the message under 500 characters',
   'You already have an open request with this donor',
   'Too many requests are waiting for an answer. Wait for a reply or cancel one.',
   'Too many requests today. Try again tomorrow, or contact a blood bank directly.',

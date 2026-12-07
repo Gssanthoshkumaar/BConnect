@@ -14,6 +14,8 @@ const OTHER = 'Other'
 const CITY_LIMIT = 80
 const CITY_NAMES = Object.keys(CITIES_AND_HOSPITALS).sort()
 const MAX_AHEAD_MS = 30 * 86400000
+// Past this many donors, names and results are summed up instead of listed.
+const LIST_NAMES = 4
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
 const inputClass = 'w-full rounded-lg border border-slate-300 bg-white px-3.5 py-3 text-sm text-slate-900 outline-none placeholder:text-slate-500 focus:border-red-500 focus:ring-2 focus:ring-red-100 aria-[invalid=true]:border-red-600 disabled:bg-slate-50 disabled:text-slate-500'
@@ -21,7 +23,7 @@ const selectClass = 'w-full rounded-lg border border-slate-300 bg-white px-2 py-
 const labelClass = 'block text-sm font-semibold text-slate-800'
 
 /**
- * Ask one donor, or up to three at once, for blood. Each donor gets their own
+ * Ask one donor, or many at once, for blood. Each donor gets their own
  * request, sent one after another, and each keeps one idempotency key for as
  * long as the dialog is open, so pressing "Try again" never sends twice.
  */
@@ -64,7 +66,9 @@ function validate(form, now = Date.now()) {
   if (hospital.length < 2 || hospital.length > 160) errors.hospital_name = 'Enter the hospital or blood bank where the donation will happen'
   const neededBy = buildRequiredAt(form)
   if (!form.required_date) errors.required_date = 'Choose the date.'
-  else if (!neededBy || new Date(neededBy).getTime() <= now || new Date(neededBy).getTime() > now + MAX_AHEAD_MS) errors.required_date = 'Choose a time in the next 30 days'
+  // Today with the default 12:00 PM, chosen in the afternoon, is already past.
+  else if (neededBy && new Date(neededBy).getTime() <= now) errors.required_date = 'That time has already passed. Choose a later time.'
+  else if (!neededBy || new Date(neededBy).getTime() > now + MAX_AHEAD_MS) errors.required_date = 'Choose a time in the next 30 days'
   if (form.message.length > NOTE_LIMIT) errors.message = 'Keep the message under 500 characters'
   return { errors, hospital, city, neededBy }
 }
@@ -85,6 +89,7 @@ function DialogPanel({ onClose, donors, initialBloodGroup, initialCity, onSent }
   const [summary, setSummary] = useState(null)
   const [results, setResults] = useState({})
   const [sending, setSending] = useState(false)
+  const [progress, setProgress] = useState(0)
   const [dateRange] = useState(() => ({ min: todayInIndia(), max: todayInIndia(new Date(Date.now() + MAX_AHEAD_MS)) }))
 
   useEffect(() => {
@@ -157,9 +162,12 @@ function DialogPanel({ onClose, donors, initialBloodGroup, initialCity, onSent }
     setErrors({})
     setSummary(null)
     setSending(true)
+    setProgress(0)
     const next = { ...results }
     const sentIds = []
+    let done = 0
     for (const donor of donors) {
+      if (mountedRef.current) setProgress(++done)
       if (next[donor.id]?.ok) continue
       keysRef.current[donor.id] ||= newIdempotencyKey()
       try {
@@ -192,6 +200,8 @@ function DialogPanel({ onClose, donors, initialBloodGroup, initialCity, onSent }
   const fieldError = (name) => (errors[name] ? <span id={`${id}-${name}-error`} aria-hidden="true" className="block text-xs font-semibold text-red-700">{t(errors[name])}</span> : null)
   const hospitals = CITIES_AND_HOSPITALS[form.city] || []
   const single = donors.length === 1
+  const many = donors.length > LIST_NAMES
+  const names = donors.slice(0, LIST_NAMES).map((donor) => donor.name).join(', ')
   const pendingCount = donors.filter((donor) => !results[donor.id]?.ok).length
 
   return (
@@ -208,7 +218,7 @@ function DialogPanel({ onClose, donors, initialBloodGroup, initialCity, onSent }
             <h2 id={titleId} className="text-xl font-bold text-slate-900 [overflow-wrap:anywhere]">
               {single ? t('Ask {name} for blood', { name: donors[0].name }) : t('Ask {count} donors for blood', { count: donors.length })}
             </h2>
-            {!single ? <p className="mt-1 text-sm text-slate-600">{t('To: {names}', { names: donors.map((donor) => donor.name).join(', ') })}</p> : null}
+            {!single ? <p className="mt-1 text-sm text-slate-600">{many ? t('To: {names} and {count} more', { names, count: donors.length - LIST_NAMES }) : t('To: {names}', { names })}</p> : null}
           </div>
           <button type="button" onClick={onClose} aria-label={t('Close')} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-slate-200 text-slate-600 transition hover:bg-slate-50 hover:text-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400">
             <X size={18} aria-hidden="true" />
@@ -223,7 +233,12 @@ function DialogPanel({ onClose, donors, initialBloodGroup, initialCity, onSent }
         {allSent ? (
           <div className="mt-5 space-y-4">
             <div ref={statusRef} tabIndex={-1} role="status" className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900 focus:outline-none">
-              {donors.map((donor) => (
+              {many ? (
+                <p className="flex gap-2">
+                  <CheckCircle2 size={18} className="mt-0.5 shrink-0 text-emerald-600" aria-hidden="true" />
+                  <span>{t('Requests sent to {count} donors. You will get an alert as each one answers.', { count: donors.length })}</span>
+                </p>
+              ) : donors.map((donor) => (
                 <p key={donor.id} className="flex gap-2">
                   <CheckCircle2 size={18} className="mt-0.5 shrink-0 text-emerald-600" aria-hidden="true" />
                   <span>{t('Request sent to {name}. You will get an alert when they answer.', { name: donor.name })}</span>
@@ -338,7 +353,13 @@ function DialogPanel({ onClose, donors, initialBloodGroup, initialCity, onSent }
 
             {anyResult ? (
               <div ref={statusRef} tabIndex={-1} role={sending ? 'status' : 'alert'} className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm focus:outline-none">
-                {donors.filter((donor) => results[donor.id]).map((donor) => (
+                {many && donors.some((donor) => results[donor.id]?.ok) ? (
+                  <p className="flex gap-2 text-emerald-900">
+                    <CheckCircle2 size={18} className="mt-0.5 shrink-0 text-emerald-600" aria-hidden="true" />
+                    <span>{t('Requests sent to {count} donors. You will get an alert as each one answers.', { count: donors.filter((donor) => results[donor.id]?.ok).length })}</span>
+                  </p>
+                ) : null}
+                {donors.filter((donor) => results[donor.id] && !(many && results[donor.id].ok)).map((donor) => (
                   results[donor.id].ok ? (
                     <p key={donor.id} className="flex gap-2 text-emerald-900">
                       <CheckCircle2 size={18} className="mt-0.5 shrink-0 text-emerald-600" aria-hidden="true" />
@@ -357,7 +378,7 @@ function DialogPanel({ onClose, donors, initialBloodGroup, initialCity, onSent }
             <div className="flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-end">
               <button type="button" onClick={onClose} className="min-h-[44px] rounded-lg border border-slate-300 px-5 py-3 text-sm font-semibold text-slate-800 hover:bg-slate-50">{t('Cancel')}</button>
               <button type="submit" disabled={sending} className="min-h-[44px] rounded-lg bg-red-600 px-6 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-red-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-700">
-                {sending ? t('Sending…') : anyResult ? t('Try again') : pendingCount === 1 ? t('Send request') : t('Send {count} requests', { count: pendingCount })}
+                {sending ? (single ? t('Sending…') : t('Sending {done} of {total}…', { done: progress, total: donors.length })) : anyResult ? t('Try again') : pendingCount === 1 ? t('Send request') : t('Send {count} requests', { count: pendingCount })}
               </button>
             </div>
           </form>

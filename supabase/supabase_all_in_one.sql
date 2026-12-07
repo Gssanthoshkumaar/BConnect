@@ -2,8 +2,8 @@
 -- B Connect — complete database schema in one file
 -- =============================================================================
 --
--- The final state of all fifteen files in supabase/migrations/ (2026-08-14 to
--- 2026-12-07), written as one script that can be pasted into the Supabase SQL
+-- The final state of all sixteen files in supabase/migrations/ (2026-08-14 to
+-- 2026-12-08), written as one script that can be pasted into the Supabase SQL
 -- Editor and run as a whole.
 --
 -- What it creates
@@ -1625,10 +1625,10 @@ begin
   ) then
     raise exception 'You already have an open request with this donor' using errcode = '22023';
   end if;
-  if (select count(*) from public.donation_requests where requester_id = caller and status = 'PENDING') >= 3 then
+  if (select count(*) from public.donation_requests where requester_id = caller and status = 'PENDING') >= 30 then
     raise exception 'Too many requests are waiting for an answer. Wait for a reply or cancel one.' using errcode = '54000';
   end if;
-  if (select count(*) from public.donation_requests where requester_id = caller and created_at > now() - interval '24 hours') >= 5 then
+  if (select count(*) from public.donation_requests where requester_id = caller and created_at > now() - interval '24 hours') >= 50 then
     raise exception 'Too many requests today. Try again tomorrow, or contact a blood bank directly.' using errcode = '54000';
   end if;
 

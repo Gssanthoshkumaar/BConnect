@@ -61,13 +61,13 @@ There is no TypeScript; ESLint is the static check.
     `mfa.js` (authenticator-app two-step), `captcha.js` (Cloudflare Turnstile).
 - `src/data/` static content (hospitals list, quotes, assistant content).
 - AI assistant: `ChatBot.jsx` is a tiny launcher; `chat/ChatPanel.jsx` and its
-  cards load only on first open. `chatbotApi.js` / `chatIntents.js` answer the
-  fixed chips locally; only typed questions go to `api/chatbot.js` (needs a
-  session; Gemini via `server/chatbotService.js`, key `GEMINI_API_KEY`, model
-  `GEMINI_MODEL`; server-only names, never `VITE_`). Daily limit in the DB
+  cards load only on first open. Chips, intents and safety (`chatAgent.js`) and
+  the question flows (`chatFlows.js`) run locally; other typed questions go to
+  `api/chatbot.js` (session; Gemini via `server/chatbotService.js`, key
+  `GEMINI_API_KEY`, model `GEMINI_MODEL`; never `VITE_`). Daily limit in the DB
   (`consume_ai_quota`); SMS via `api/emergency-notify.js` + `claim_emergency_alert`.
   Never send phone/contact details in a request message or to the model.
-- `supabase/migrations/` the only schema source of truth (15 files; all live).
+- `supabase/migrations/` the only schema source of truth (16 files; 16 not yet live).
   Hospital tables unused. `supabase_all_in_one.sql` = same final schema in one
   file. `supabase/legacy-sql/` is superseded — never run or extend it.
 - `scripts/` DB test harness, migration verifier, all-in-one equivalence test,
@@ -99,7 +99,7 @@ redirect. Signed-in-only routes use `ProtectedRoute` (needs a real session).
   `authenticated` for trigger functions).
 - Person-to-person requests change only through SECURITY DEFINER RPCs:
   `send_donation_request` (listed donors only, no self, no duplicate open
-  request, ≤3 waiting, ≤5 per 24 h, advisory lock, idempotency key),
+  request, ≤30 waiting, ≤50 per 24 h, advisory lock, idempotency key),
   `respond_to_donation_request` (donor only, once), `cancel_donation_request`,
   `send_donation_message` (accepted requests only, ≤20/min),
   `set_user_block`, `report_user`. The browser has SELECT only on

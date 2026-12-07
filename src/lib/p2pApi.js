@@ -9,7 +9,12 @@
 import { supabase } from './supabaseClient.js'
 import { newIdempotencyKey } from './pilotApi.js'
 
-export const MAX_DONORS_PER_SEND = 3
+// The database allows 30 requests waiting for an answer at once and 50 a day
+// (migration 16), so a member can ask as many donors as a patient needs.
+export const MAX_WAITING_REQUESTS = 30
+// B Connect Assist chooses donors itself, so it asks only the best few; the
+// Request blood page lets the member choose any number.
+export const ASSISTANT_DONORS_PER_SEND = 5
 export const MESSAGE_LIMIT = 1000
 export const NOTE_LIMIT = 500
 export const OPEN_STATUSES = ['PENDING', 'ACCEPTED']

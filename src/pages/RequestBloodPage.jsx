@@ -4,7 +4,7 @@ import { RefreshCw } from 'lucide-react'
 import { AuthContext } from '../lib/auth'
 import { useT } from '../lib/i18n.js'
 import { BLOOD_GROUPS, compatibleDonorGroups } from '../lib/utils.js'
-import { MAX_DONORS_PER_SEND, OPEN_STATUSES } from '../lib/p2pApi.js'
+import { MAX_WAITING_REQUESTS, OPEN_STATUSES } from '../lib/p2pApi.js'
 import RequestDonorDialog from '../components/RequestDonorDialog.jsx'
 
 const PAGE_SIZE = 20
@@ -50,8 +50,15 @@ export default function RequestBloodPage() {
       })
   }, [donors, group, city, user])
 
+  // The database lets 30 requests wait for an answer at once, so the choice
+  // stops at what is left of that, not at a fixed few.
+  const waiting = requests.filter((request) => request.requester_id === user?.id && request.status === 'PENDING').length
+  const room = Math.max(0, MAX_WAITING_REQUESTS - waiting)
   const selectedDonors = candidates.filter((donor) => selectedIds.includes(donor.id))
-  const atLimit = selectedIds.length >= MAX_DONORS_PER_SEND
+  const atLimit = selectedIds.length >= room
+  // "Choose all" takes the donors on screen, so nobody is asked unseen.
+  const choosable = candidates.slice(0, shown).filter((donor) => !askedDonorIds.has(donor.id))
+  const allChosen = choosable.length > 0 && choosable.slice(0, room).every((donor) => selectedIds.includes(donor.id))
 
   const chooseGroup = (value) => {
     setGroup(value)
@@ -60,13 +67,14 @@ export default function RequestBloodPage() {
   }
   const toggle = (id) => setSelectedIds((current) => (current.includes(id)
     ? current.filter((item) => item !== id)
-    : current.length >= MAX_DONORS_PER_SEND ? current : [...current, id]))
+    : current.length >= room ? current : [...current, id]))
+  const chooseAll = () => setSelectedIds(allChosen ? [] : choosable.slice(0, room).map((donor) => donor.id))
 
   return (
     <div className="space-y-6">
       <section>
         <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">{t('Request blood')}</h1>
-        <p className="mt-1 max-w-2xl text-sm text-slate-600">{t('Choose the blood group, then ask up to 3 compatible donors directly. Each donor decides whether to accept.')}</p>
+        <p className="mt-1 max-w-2xl text-sm text-slate-600">{t('Choose the blood group, then ask as many compatible donors as you need. Each donor decides whether to accept.')}</p>
       </section>
 
       <div className="grid items-start gap-6 lg:grid-cols-[1fr_320px]">
@@ -102,7 +110,14 @@ export default function RequestBloodPage() {
           </section>
 
           <section aria-labelledby="step-2" className="rounded-2xl border border-slate-200 bg-white p-5 shadow-card sm:p-6">
-            <h2 id="step-2"><StepTitle number="2" title={t('Choose up to 3 donors')} /></h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 id="step-2"><StepTitle number="2" title={t('Choose donors')} /></h2>
+              {group && choosable.length > 1 && room > 0 ? (
+                <button type="button" onClick={chooseAll} className="min-h-[44px] rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400">
+                  {allChosen ? t('Clear choice') : t('Choose all ({count})', { count: Math.min(choosable.length, room) })}
+                </button>
+              ) : null}
+            </div>
             {status.error ? (
               <div role="alert" className="mt-4 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
                 <p className="font-semibold">{t(status.error)}</p>
@@ -160,7 +175,7 @@ export default function RequestBloodPage() {
             <h2 id="step-3" className="sr-only">{t('Send the request')}</h2>
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <p role="status" className="text-sm text-slate-700">
-                {atLimit ? t('{count} of {max} chosen. That is the most you can ask at once.', { count: selectedIds.length, max: MAX_DONORS_PER_SEND }) : t('{count} of {max} chosen', { count: selectedIds.length, max: MAX_DONORS_PER_SEND })}
+                {atLimit ? t('{count} chosen. Up to {max} requests can wait for an answer at once.', { count: selectedIds.length, max: MAX_WAITING_REQUESTS }) : t('{count} chosen', { count: selectedIds.length })}
               </p>
               <button type="button" disabled={!selectedDonors.length} onClick={() => setDialogDonors(selectedDonors)} className="min-h-[44px] rounded-lg bg-red-600 px-6 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-red-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-700 disabled:shadow-none">
                 {t('Request selected donors')}

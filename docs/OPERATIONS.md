@@ -13,7 +13,7 @@ Last updated 2026-12-07. Live project: Supabase `kkcwwbcmgvgmywsrvysj`
 ## Database deployment
 
 1. Every change is a new file in `supabase/migrations/` (see CLAUDE.md, "Database change workflow"). Run `npm run test:db` and `npm run test:all-in-one` first; they apply the migrations to an in-memory Postgres and check the RLS, grants and RPCs as real users.
-2. All 15 migrations are applied to the live project and recorded in `supabase_migrations.schema_migrations`: 1–5 on 2026-11-23, 6 on 2026-11-24, 7–13 on 2026-11-25/26, 14 on 2026-12-06, 15 on 2026-12-07.
+2. All 15 migrations are applied to the live project and recorded in `supabase_migrations.schema_migrations`: 1–5 on 2026-11-23, 6 on 2026-11-24, 7–13 on 2026-11-25/26, 14 on 2026-12-06, 15 on 2026-12-07. Migration 16 is **not applied yet** (see below).
 3. Apply only with the owner's approval, either with `supabase link --project-ref kkcwwbcmgvgmywsrvysj` + `supabase db push`, or by pasting the file into the dashboard SQL editor wrapped in `begin; … commit;` together with an insert into `supabase_migrations.schema_migrations` (version, name, statements). The editor warns about a "destructive operation" whenever a file drops and recreates a policy or trigger; that is expected for these re-runnable files.
 4. Then run the live smoke test (below) and check Supabase → Advisors (Security and Performance).
 5. Never run the scripts in `supabase/legacy-sql/`.
@@ -45,6 +45,10 @@ Directory names (10–12: the person's full name, whitespace normalised, cut at 
 - Trigger `profiles_enforce_adult_date_of_birth`: a date of birth must give an age from 18 to 100 (India date); an empty date stays allowed. The app shows "Donors must be at least 18 years old." for error code 23514.
 
 Smoke checks 35–36 cover it.
+
+### Migration 16: more requests at once (not applied yet)
+
+`20261208100000_more_requests_at_once.sql` replaces `send_donation_request` with the same checks and higher limits: up to **30 requests waiting** for an answer and **50 a day** per member (was 3 and 5), so a member can ask as many donors as a patient needs. Duplicates to the same donor, self-requests, unlisted donors, the advisory lock and the idempotency key are unchanged. It only loosens limits, so it can be applied before or after the app deploy; until it is applied the live database still stops a member at 3 waiting requests. Apply with the owner's approval, then run the live smoke test.
 
 ### Migration 15: phone numbers and addresses encrypted (applied 2026-12-07)
 
