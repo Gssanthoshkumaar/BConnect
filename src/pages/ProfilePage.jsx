@@ -212,7 +212,7 @@ export default function ProfilePage() {
           </div>
           <div className="space-y-1 rounded-3xl bg-slate-50 p-6">
             <p className="text-slate-600">{t('Contact mobile (private)')}</p>
-            <p className="text-base font-bold text-slate-900">{profile?.phone_number || t('Not provided')}</p>
+            <p className="text-base font-bold text-slate-900">{profile?.phone_number || (profile?.contact_details_unavailable ? t('Could not load right now') : t('Not provided'))}</p>
           </div>
 
           <div className="space-y-3 rounded-3xl border border-slate-200 bg-white p-6 sm:col-span-2">

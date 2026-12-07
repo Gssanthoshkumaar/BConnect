@@ -11,9 +11,12 @@ const ALWAYS_OPEN = [COMPLETE_PROFILE_PATH, '/settings']
 
 export function needsProfileCompletion(profile) {
   if (!profile) return false
+  // A phone that could not be read (get_my_contact_details failed) is unknown,
+  // not missing; the database still refuses requests from incomplete profiles.
+  const hasPhone = Boolean(profile.phone_number?.trim()) || profile.contact_details_unavailable === true
   return !(
     isValidBloodGroup(profile.blood_group)
-    && profile.phone_number?.trim()
+    && hasPhone
     && profile.date_of_birth
     && profile.city?.trim()
   )

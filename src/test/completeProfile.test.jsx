@@ -66,6 +66,22 @@ describe('which accounts must complete their profile', () => {
     expect(mustCompleteProfileFirst(googleProfile, '/settings')).toBe(false)
   })
 
+  // Regression: when get_my_contact_details failed, the phone fell back to
+  // sign-up metadata (which the database empties), so a complete member was
+  // sent to this form and asked to type their phone again.
+  it('treats a phone that could not be read as unknown, not missing', () => {
+    const unread = { ...complete, phone_number: '', contact_details_unavailable: true }
+    expect(needsProfileCompletion(unread)).toBe(false)
+    expect(mustCompleteProfileFirst(unread, '/find-blood')).toBe(false)
+    // Other missing details still send an unfinished Google account to the form.
+    expect(needsProfileCompletion({ ...googleProfile, contact_details_unavailable: true })).toBe(true)
+  })
+
+  it('keeps a member whose contact details failed to load on the page they asked for', () => {
+    renderApp(makeAuth({ profile: { ...complete, phone_number: '', contact_details_unavailable: true } }), '/find-blood')
+    expect(screen.getByRole('heading', { name: 'Find blood page' })).toBeTruthy()
+  })
+
   it('uses the same rules as email sign-up', () => {
     const now = new Date('2026-11-26T00:00:00Z')
     const form = { fullName: 'Asha K', phone: '+91 98000 00001', dateOfBirth: '1995-04-12', bloodGroup: 'B+', country: 'India', state: 'Tamil Nadu', city: 'Madurai', acceptTerms: true }

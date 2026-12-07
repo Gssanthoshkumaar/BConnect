@@ -9,8 +9,12 @@ import { supabase } from './supabaseClient.js'
  *
  * The database stores both encrypted (migration 15) and the browser cannot
  * read those columns, so they come from get_my_contact_details(). If that call
- * fails, `fallback` (what the page already knew or just saved) is used, so a
- * slow connection never makes a complete profile look incomplete.
+ * fails, `fallback` (what the page already knew or just saved) is used, and
+ * `contact_details_unavailable` marks the phone as unknown rather than
+ * missing: the database strips the phone from sign-up metadata once it is
+ * encrypted, so the fallback usually has none, and a slow connection must not
+ * send a complete member to /complete-profile. The flag is client-only; no
+ * write sends the whole profile object.
  */
 export async function withContactDetails(row, fallback = {}, client = supabase) {
   if (!row) return row
@@ -21,7 +25,12 @@ export async function withContactDetails(row, fallback = {}, client = supabase) 
     return { ...row, phone_number: contact.phone_number ?? '', address_line1: contact.address_line1 ?? null }
   } catch (error) {
     console.warn('Contact details could not be read:', error)
-    return { ...row, phone_number: fallback?.phone_number ?? '', address_line1: fallback?.address_line1 ?? null }
+    return {
+      ...row,
+      phone_number: fallback?.phone_number ?? '',
+      address_line1: fallback?.address_line1 ?? null,
+      contact_details_unavailable: true,
+    }
   }
 }
 

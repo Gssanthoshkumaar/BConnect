@@ -21,6 +21,13 @@ describe('withContactDetails (phone and address are stored encrypted)', () => {
     const out = await withContactDetails(row, { phone_number: '+919800000002', address_line1: null }, client({ data: null, error: { message: 'Failed to fetch' } }))
     expect(out.phone_number).toBe('+919800000002')
     expect(out.address_line1).toBeNull()
+    expect(out.contact_details_unavailable).toBe(true)
+  })
+
+  it('marks the phone as unknown when the call fails and nothing was known', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const out = await withContactDetails(row, {}, client({ data: null, error: { message: 'Failed to fetch' } }))
+    expect(out).toMatchObject({ phone_number: '', address_line1: null, contact_details_unavailable: true })
   })
 
   it('never falls back to reading the profiles columns, even if the function is missing', async () => {

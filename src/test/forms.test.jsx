@@ -310,6 +310,12 @@ describe('profile editing', () => {
     expect(mocks.update.payload).not.toHaveProperty('phone_number')
   })
 
+  it('says the phone could not be loaded instead of "Not provided" when contact details failed', () => {
+    renderWithAuth(<ProfilePage />, { auth: makeAuth({ profile: { ...makeAuth().profile, phone_number: '', contact_details_unavailable: true } }) })
+    expect(screen.getByText('Could not load right now')).toBeTruthy()
+    expect(screen.queryByText('Not provided')).toBeNull()
+  })
+
   it('clears the address when the person empties a field that showed it', async () => {
     const user = userEvent.setup()
     renderWithAuth(<ProfilePage />, { auth: makeAuth({ setProfile: vi.fn(), profile: { ...makeAuth().profile, address_line1: '12 Temple Street' } }) })
