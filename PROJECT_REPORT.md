@@ -308,9 +308,9 @@ with `CANCELLED` possible from any non-final state (legacy `OPEN` → `REVIEWED`
 
 ### Configuration
 
-- Schema source: `supabase/migrations/` (16 files); 1–15 applied live and recorded
-  in `supabase_migrations.schema_migrations` (15 on 7 Dec 2026: encrypted
-  phone and address; 14 on 6 Dec 2026: AI quota, SMS
+- Schema source: `supabase/migrations/` (16 files), all applied live and recorded
+  in `supabase_migrations.schema_migrations` (16 on 7 Dec 2026: 30 waiting
+  and 50 a day; 15 on 7 Dec 2026: encrypted phone and address; 14 on 6 Dec 2026: AI quota, SMS
   claim, adults only; 7–13 on 25–26 Nov 2026;
   9 fixes security-review findings: blocks cannot be detected, reports name
   only your own requests, contacts and chat close 7 days after the need;
@@ -470,7 +470,7 @@ Cloud "Web application" client whose redirect URI is
 | Build | `npm run build` | Passing |
 | Browser (end to end) | `npm run test:e2e` | 28 / 28 passing (14 flows × laptop 1280×610 and phone 375×667), fake Supabase. The "donor accepts" flow sometimes fails on a heavily loaded machine (timing); it passes on a normal run |
 | Dependency audit | `npm audit` | 0 vulnerabilities |
-| Live smoke test | `scripts/live-smoke-test.sql` | 37 / 37 PASS on the live project after migration 15 (7 Dec 2026), rolled back, no data left |
+| Live smoke test | `scripts/live-smoke-test.sql` | 37 / 37 PASS on the live project after migration 16 (7 Dec 2026), rolled back, no data left |
 
 The browser tests cover: home and emergency numbers, protected-route
 redirect, registration validation, forgot password, the Tamil switch (and the
