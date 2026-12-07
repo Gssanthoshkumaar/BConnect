@@ -140,7 +140,7 @@ Rules for tests:
 - `brand/` holds original artwork (not shipped); `public/` must stay small.
 - All 16 migrations are applied live (7–13 on 2026-11-25/26, 14 on
   2026-12-06, 15 and 16 on 2026-12-07, through the dashboard SQL editor,
-  recorded in   `supabase_migrations.schema_migrations`; live smoke test 37 / 37). New
+  recorded in `supabase_migrations.schema_migrations`; live smoke test 37 / 37). New
   migrations still need the owner's approval. Migration 15 encrypts phone and
   address (key `bconnect_contact_key` in Supabase Vault; the owner keeps an
   offline copy). Never read or print the key yourself. Migration 16 raised
